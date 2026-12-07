@@ -350,6 +350,10 @@ export default function Home() {
   const [ideaSnooze, setIdeaSnooze] = useState<Record<string, string>>({})
   const [iowLaterOpen, setIowLaterOpen] = useState(false)
   const [iowShowAll, setIowShowAll] = useState(false)
+  type RiverItem = { id: string; subject: string; sender: string | null; summary: string | null; action: string | null; due_date: string | null; gmail_url: string | null; mailbox: string | null; received_at: string | null; done: boolean; created_at: string }
+  const [riverItems, setRiverItems] = useState<RiverItem[]>([])
+  const [riverLoaded, setRiverLoaded] = useState(false)
+  const [riverShowAll, setRiverShowAll] = useState(false)
   const [ideasNew, setIdeasNew] = useState('')
   const [ideasAdded, setIdeasAdded] = useState<string[]>([])
   const [ideasNewCard, setIdeasNewCard] = useState('')
@@ -805,6 +809,7 @@ export default function Home() {
     supabase.from('my_list').select('*').order('sort_order').order('created_at').then(({ data }) => {
       if (data) setMyList(data as MyListItem[])
     })
+    fetch('/api/river/inbox', { cache: 'no-store' }).then(r => r.ok ? r.json() : { items: [] }).then(d => { setRiverItems(d.items || []); setRiverLoaded(true) }).catch(() => setRiverLoaded(true))
     supabase.from('idea_snooze').select('ref, until').then(({ data }) => {
       if (data) setIdeaSnooze(Object.fromEntries((data as { ref: string; until: string }[]).map(r => [r.ref, r.until])))
     })
@@ -8773,10 +8778,78 @@ export default function Home() {
             ))}
           </div>
         </div>
+        {renderFromRiver()}
         {renderIdeaOfWeek()}
         </div>
       </div>
     </div>
+    )
+  }
+
+  // ---------- From River ----------
+  const RIVER_ACTIONS: Record<string, { label: string; main: string; tint: string }> = {
+    reply:    { label: 'Reply',    main: '#1D4ED8', tint: '#E3EEFF' },
+    pay:      { label: 'Pay',      main: '#B42318', tint: '#FDE4E1' },
+    sign:     { label: 'Sign',     main: '#7E22CE', tint: '#F0E6FF' },
+    schedule: { label: 'Schedule', main: '#0F766E', tint: '#DDF3F0' },
+    read:     { label: 'Read',     main: '#A16207', tint: '#FEF6DC' },
+    fyi:      { label: 'FYI',      main: '#7a5c5c', tint: '#F5EDEA' },
+  }
+  const setRiverDone = async (item: RiverItem, done: boolean) => {
+    setRiverItems(prev => prev.map(i => i.id === item.id ? { ...i, done } : i))
+    const r = await fetch('/api/river/inbox', { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: item.id, done }) })
+    if (!r.ok) { setRiverItems(prev => prev.map(i => i.id === item.id ? { ...i, done: !done } : i)); alert('Could not save, please try again.') }
+  }
+  const riverToMyList = async (item: RiverItem) => {
+    const minOrder = myOpen.length ? Math.min(...myOpen.map(i => i.sort_order)) - 1 : 0
+    const { data, error } = await supabase.from('my_list').insert({ title: item.subject, due_date: item.due_date, sort_order: minOrder, source: 'river', source_ref: `river:${item.id}`, list_key: 'todo' }).select().single()
+    if (error || !data) { alert('Could not add, please try again.'); return }
+    setMyList(prev => [...prev, data as MyListItem])
+  }
+  const renderFromRiver = () => {
+    const open = riverItems.filter(i => !i.done)
+    const shown = riverShowAll ? open : open.slice(0, 5)
+    return (
+      <div className="bg-[#fffdf9] rounded-3xl p-5 border border-[#f0d9d0]">
+        <div className="flex items-baseline justify-between mb-3">
+          <div className="text-xs uppercase tracking-[0.2em] font-semibold text-[#7a5c5c]">From River</div>
+          <span className="text-xs text-[#b8958a]">{open.length ? `${open.length} email${open.length === 1 ? '' : 's'} need you` : ''}</span>
+        </div>
+        {!riverLoaded ? <p className="text-sm text-[#b8958a] italic">Loading...</p>
+          : open.length === 0 ? <p className="text-sm text-[#b8958a] italic">Nothing from River right now.</p>
+          : (
+          <div className="divide-y divide-[#f5e6e0]">
+            {shown.map(item => {
+              const a = RIVER_ACTIONS[(item.action || 'fyi').toLowerCase()] || RIVER_ACTIONS.fyi
+              const onList = myList.some(m => m.source_ref === `river:${item.id}` && !m.done)
+              return (
+                <div key={item.id} className="py-2.5 flex items-start gap-3">
+                  <input type="checkbox" checked={false} onChange={() => setRiverDone(item, true)} title="Done" className="w-4 h-4 mt-1 accent-[#e8917a] shrink-0 cursor-pointer" />
+                  <div className="flex-1 min-w-0">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="text-[11px] px-2 py-0.5 rounded-lg font-semibold" style={{ backgroundColor: a.tint, color: a.main }}>{a.label}</span>
+                      {item.due_date && <span className="text-[11px] px-2 py-0.5 rounded-lg bg-[#fdf0ec] text-[#b42318]">by {new Date(item.due_date + 'T12:00:00').toLocaleDateString('en-US', { weekday: 'short', month: 'numeric', day: 'numeric' })}</span>}
+                      <span className="text-sm font-semibold text-[#3d2c2c] break-words">{item.subject}</span>
+                    </div>
+                    {item.sender && <div className="text-xs text-[#b8958a] mt-0.5 break-words">{item.sender}</div>}
+                    {item.summary && <div className="text-sm text-[#7a5c5c] mt-1 break-words">{item.summary}</div>}
+                    <div className="flex flex-wrap gap-2 mt-1.5">
+                      {item.gmail_url && <a href={item.gmail_url} target="_blank" rel="noopener noreferrer" className="text-[11px] px-2 py-0.5 rounded-full bg-white border border-[#f0d9d0] text-[#7a5c5c] hover:text-[#3d2c2c]">Open email</a>}
+                      {onList ? <span className="text-[11px] px-2 py-0.5 text-[#b8958a]">on My List</span>
+                        : <button onClick={() => riverToMyList(item)} className="text-[11px] px-2 py-0.5 rounded-full bg-white border border-[#f0d9d0] text-[#7a5c5c] hover:text-[#3d2c2c]">→ My List</button>}
+                    </div>
+                  </div>
+                </div>
+              )
+            })}
+          </div>
+        )}
+        {open.length > 5 && (
+          <button onClick={() => setRiverShowAll(v => !v)} className="mt-2 text-sm text-[#b8958a] hover:text-[#3d2c2c]">
+            {riverShowAll ? 'Show less' : `Show ${open.length - 5} more`}
+          </button>
+        )}
+      </div>
     )
   }
 

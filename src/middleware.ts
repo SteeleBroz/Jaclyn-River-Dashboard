@@ -3,9 +3,12 @@ import { LOCK_COOKIE, lockToken } from './lib/lock'
 
 // Paths that must stay reachable without the passcode.
 const OPEN = ['/unlock', '/api/unlock', '/api/tasks/instagram-engagement/cron', '/api/auth/callback']
+// Exact paths only (River's own Bearer secret protects this one).
+const OPEN_EXACT = ['/api/river']
 
 export async function middleware(req: NextRequest) {
   const { pathname } = req.nextUrl
+  if (OPEN_EXACT.includes(pathname)) return NextResponse.next()
   if (OPEN.some(p => pathname === p || pathname.startsWith(p + '/'))) return NextResponse.next()
   const passcode = process.env.DASHBOARD_PASSCODE?.trim()
   const secret = process.env.DASHBOARD_LOCK_SECRET?.trim()
