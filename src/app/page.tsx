@@ -352,6 +352,11 @@ export default function Home() {
   const [ideasNewCard, setIdeasNewCard] = useState('')
   const [ideasStepFor, setIdeasStepFor] = useState<string | null>(null)
   const [ideasStepText, setIdeasStepText] = useState('')
+  const [ideaEditKey, setIdeaEditKey] = useState<string | null>(null)
+  const [ideaEditNotesKey, setIdeaEditNotesKey] = useState<string | null>(null)
+  const [ideaEditStepId, setIdeaEditStepId] = useState<string | null>(null)
+  const [ideaDragKey, setIdeaDragKey] = useState<string | null>(null)
+  const [ideaOverKey, setIdeaOverKey] = useState<string | null>(null)
   const [abundanceSources, setAbundanceSources] = useState<string[]>(DEFAULT_ABUNDANCE_SOURCES)
   const [abKind, setAbKind] = useState<'cash' | 'item'>('cash')
   const [abAmount, setAbAmount] = useState('')
@@ -8844,9 +8849,23 @@ export default function Home() {
     const list = [...(ideaCardsByCat[cat] || [])].filter(c => c.tab !== 'library' || c.group === me?.group)
     const i = list.findIndex(c => c.key === key); const j = i + dir
     if (i < 0 || j < 0 || j >= list.length) return
-    const sorts = list.map(c => c.sort).sort((a, b) => a - b)
+    const reordered = [...list]; ;[reordered[i], reordered[j]] = [reordered[j], reordered[i]]
+    await applyIdeaOrder(list, reordered)
+  }
+  const dropIdeaCard = async (cat: string, targetKey: string) => {
+    if (!ideaDragKey || ideaDragKey === targetKey) return
+    const all = ideaCardsByCat[cat] || []
+    const me = all.find(c => c.key === ideaDragKey); const target = all.find(c => c.key === targetKey)
+    if (!me || !target) return
+    if (me.tab === 'library' && me.group !== target.group) return
+    const list = all.filter(c => c.tab !== 'library' || c.group === me.group)
+    const from = list.findIndex(c => c.key === me.key); const to = list.findIndex(c => c.key === targetKey)
+    const reordered = [...list]; const [m] = reordered.splice(from, 1); reordered.splice(to, 0, m)
+    await applyIdeaOrder(list, reordered)
+  }
+  const applyIdeaOrder = async (original: IdeaCard[], list: IdeaCard[]) => {
+    const sorts = original.map(c => c.sort).sort((a, b) => a - b)
     const unique = new Set(sorts).size === sorts.length
-    ;[list[i], list[j]] = [list[j], list[i]]
     const base = sorts[0]
     const updates = list.map((c, idx) => ({ c, sort: unique ? sorts[idx] : base + idx }))
     const la = updates.filter(u => u.c.tab === 'life-admin'), pl = updates.filter(u => u.c.tab === 'parking-lot'), lb = updates.filter(u => u.c.tab === 'library')
@@ -8902,6 +8921,50 @@ export default function Home() {
     setCardItems(prev => prev.map(x => { const w = withOrder.find(w => w.id === x.id); return w ? { ...x, sort_order: w.sort_order } : x }))
     await Promise.all(withOrder.map(x => supabase.from('card_items').update({ sort_order: x.sort_order }).eq('id', x.id)))
   }
+
+  const saveIdeaCardText = async (card: IdeaCard, patch: { title?: string; notes?: string | null }) => {
+    if (card.tab === 'life-admin') {
+      setLifeAdminCards(prev => prev.map(c => c.id === card.id ? { ...c, ...patch } : c))
+      await supabase.from('life_admin_cards').update({ ...patch, updated_at: new Date().toISOString() }).eq('id', card.id)
+    } else if (card.tab === 'parking-lot') {
+      const p2: any = { ...patch }; if ('notes' in patch) p2.description = patch.notes
+      setParkingLotDBCards(prev => prev.map(c => c.id === card.id ? { ...c, ...p2 } : c))
+      await supabase.from('parking_lot_cards').update(p2).eq('id', card.id)
+    } else {
+      const p3: any = {}; if (patch.title !== undefined) p3.title = patch.title; if ('notes' in patch) p3.body = patch.notes
+      setLibraryCards(prev => prev.map(c => c.id === card.id ? { ...c, ...p3 } : c))
+      await supabase.from('library_cards').update({ ...p3, updated_at: new Date().toISOString() }).eq('id', card.id)
+    }
+  }
+  const deleteIdeaCard = async (card: IdeaCard) => {
+    if (!confirm(`Delete "${card.title}" and its checklist? This can't be undone from here.`)) return
+    if (card.tab === 'life-admin') { setLifeAdminCards(prev => prev.filter(c => c.id !== card.id)); await supabase.from('life_admin_cards').delete().eq('id', card.id) }
+    else if (card.tab === 'parking-lot') { setParkingLotDBCards(prev => prev.filter(c => c.id !== card.id)); await supabase.from('parking_lot_cards').delete().eq('id', card.id) }
+    else {
+      // keep the stored files themselves, only remove the card and its rows
+      setLibChecklist(prev => prev.filter(i => i.card_id !== card.id))
+      setLibraryFiles(prev => prev.filter(f => f.card_id !== card.id))
+      setLibraryCards(prev => prev.filter(c => c.id !== card.id))
+      await supabase.from('library_checklist').delete().eq('card_id', card.id)
+      await supabase.from('library_files').delete().eq('card_id', card.id)
+      await supabase.from('library_cards').delete().eq('id', card.id)
+    }
+  }
+  const saveIdeaStepLabel = async (card: IdeaCard, id: string, label: string) => {
+    if (card.tab === 'library') {
+      setLibChecklist(prev => prev.map(i => i.id === id ? { ...i, label } : i))
+      await supabase.from('library_checklist').update({ label }).eq('id', id)
+    } else {
+      setCardItems(prev => prev.map(i => i.id === id ? { ...i, label } : i))
+      await supabase.from('card_items').update({ label, updated_at: new Date().toISOString() }).eq('id', id)
+    }
+  }
+  const deleteIdeaStep = async (card: IdeaCard, id: string) => {
+    if (card.tab === 'library') {
+      setLibChecklist(prev => prev.filter(i => i.id !== id))
+      await supabase.from('library_checklist').delete().eq('id', id)
+    } else { await deleteCardItem(id) }
+  }
   const onMyList = (ref: string) => myList.some(i => i.source_ref === ref && !i.done)
   const renderIdeasTab = () => {
     const open = IDEA_CATS.find(c => c.key === ideasOpenCat)
@@ -8949,18 +9012,41 @@ export default function Home() {
                 return (
                   <React.Fragment key={card.key}>
                   {groupHead && <div className="md:col-span-2 text-[11px] uppercase tracking-[0.2em] font-semibold text-[#b8958a] pt-1">{card.group}</div>}
-                  <div className="rounded-2xl p-4 border-l-4" style={{ backgroundColor: open.tint + '80', borderLeftColor: open.main }}>
+                  <div className={`group/card rounded-2xl p-4 border-l-4 transition-all ${ideaOverKey === card.key && ideaDragKey !== card.key ? 'ring-2 ring-[#e8917a]' : ''} ${ideaDragKey === card.key ? 'opacity-40' : ''}`}
+                    style={{ backgroundColor: open.tint + '80', borderLeftColor: open.main }}
+                    draggable={ideaEditKey !== card.key && ideaEditNotesKey !== card.key && !ideaEditStepId && ideasStepFor !== card.key}
+                    onDragStart={() => { if (!draggingItemId) setIdeaDragKey(card.key) }}
+                    onDragOver={e => { if (ideaDragKey) { e.preventDefault(); if (ideaOverKey !== card.key) setIdeaOverKey(card.key) } }}
+                    onDrop={e => { if (ideaDragKey) { e.preventDefault(); dropIdeaCard(open.key, card.key) } setIdeaDragKey(null); setIdeaOverKey(null) }}
+                    onDragEnd={() => { setIdeaDragKey(null); setIdeaOverKey(null) }}>
                     <div className="flex items-start gap-2">
                       <div className="flex flex-col shrink-0 -ml-1">
                         <button onClick={() => moveIdeaCard(open.key, card.key, -1)} disabled={cardIdx === 0} title="Move up" className="text-[10px] leading-none text-[#b8958a] hover:text-[#3d2c2c] disabled:opacity-20">▲</button>
                         <button onClick={() => moveIdeaCard(open.key, card.key, 1)} disabled={cardIdx === cards.length - 1} title="Move down" className="text-[10px] leading-none text-[#b8958a] hover:text-[#3d2c2c] disabled:opacity-20">▼</button>
                       </div>
-                      <div className="flex-1 min-w-0 text-sm font-semibold text-[#3d2c2c] break-words">{card.title}</div>
+                      {ideaEditKey === card.key ? (
+                        <input autoFocus defaultValue={card.title}
+                          onBlur={e => { const v = e.target.value.trim(); setIdeaEditKey(null); if (v && v !== card.title) saveIdeaCardText(card, { title: v }) }}
+                          onKeyDown={e => { if (e.key === 'Enter') e.currentTarget.blur(); if (e.key === 'Escape') setIdeaEditKey(null) }}
+                          className="flex-1 min-w-0 text-sm font-semibold text-[#3d2c2c] bg-white border border-[#f0d9d0] rounded-lg px-2 py-0.5 outline-none" />
+                      ) : (
+                        <div onClick={() => setIdeaEditKey(card.key)} title="Tap to edit" className="flex-1 min-w-0 text-sm font-semibold text-[#3d2c2c] break-words cursor-text">{card.title}</div>
+                      )}
                       {openItems.length > 0 ? null : onMyList(`${card.tab}:${card.id}`)
                         ? <span className="text-[11px] text-[#15803D] shrink-0">✓ on My List</span>
                         : <button onClick={() => ideaToMyList(card.key, card.title, `${card.tab}:${card.id}`)} className="text-[11px] px-2 py-0.5 rounded-full bg-white text-[#7a5c5c] hover:text-[#3d2c2c] shrink-0 border border-[#f0d9d0]">→ My List</button>}
+                      <button onClick={() => deleteIdeaCard(card)} title="Delete card" className="text-sm leading-none text-[#c9aea5] hover:text-[#b42318] shrink-0 md:opacity-0 md:group-hover/card:opacity-100 transition-opacity">×</button>
                     </div>
-                    {card.notes && <div className="text-xs text-[#7a5c5c] mt-1 whitespace-pre-wrap break-words line-clamp-3">{card.notes}</div>}
+                    {ideaEditNotesKey === card.key ? (
+                      <textarea autoFocus defaultValue={card.notes || ''} rows={3}
+                        onBlur={e => { const v = e.target.value.trim(); setIdeaEditNotesKey(null); if (v !== (card.notes || '')) saveIdeaCardText(card, { notes: v || null }) }}
+                        onKeyDown={e => { if (e.key === 'Escape') setIdeaEditNotesKey(null) }}
+                        className="w-full mt-1 text-xs text-[#3d2c2c] bg-white border border-[#f0d9d0] rounded-lg px-2 py-1 outline-none" />
+                    ) : card.notes ? (
+                      <div onClick={() => setIdeaEditNotesKey(card.key)} title="Tap to edit" className="text-xs text-[#7a5c5c] mt-1 whitespace-pre-wrap break-words line-clamp-3 cursor-text">{card.notes}</div>
+                    ) : (
+                      <button onClick={() => setIdeaEditNotesKey(card.key)} className="text-[11px] text-[#c9aea5] hover:text-[#3d2c2c] mt-1 md:opacity-0 md:group-hover/card:opacity-100">+ note</button>
+                    )}
                     {openItems.length > 0 && (
                       <div className="mt-2 space-y-1">
                         {openItems.map((it, itIdx) => (
@@ -8976,10 +9062,18 @@ export default function Home() {
                               <button onClick={() => moveIdeaStep(card, it.id, 1)} disabled={itIdx === openItems.length - 1} className="text-[8px] leading-none text-[#b8958a] hover:text-[#3d2c2c] disabled:opacity-20">▼</button>
                             </div>
                             <input type="checkbox" checked={false} onChange={() => toggleIdeaStep(card, it)} className="mt-0.5 w-3.5 h-3.5 accent-[#e8917a] shrink-0 cursor-pointer" />
-                            <span className="flex-1 min-w-0 text-xs text-[#3d2c2c] break-words">{it.label}</span>
+                            {ideaEditStepId === it.id ? (
+                              <input autoFocus defaultValue={it.label}
+                                onBlur={e => { const v = e.target.value.trim(); setIdeaEditStepId(null); if (v && v !== it.label) saveIdeaStepLabel(card, it.id, v) }}
+                                onKeyDown={e => { if (e.key === 'Enter') e.currentTarget.blur(); if (e.key === 'Escape') setIdeaEditStepId(null) }}
+                                className="flex-1 min-w-0 text-xs text-[#3d2c2c] bg-white border border-[#f0d9d0] rounded px-1.5 py-0.5 outline-none" />
+                            ) : (
+                              <span onClick={() => setIdeaEditStepId(it.id)} title="Tap to edit" className="flex-1 min-w-0 text-xs text-[#3d2c2c] break-words cursor-text">{it.label}</span>
+                            )}
                             {onMyList(`${card.tab === 'library' ? 'library_checklist' : 'card_item'}:${it.id}`)
                               ? <span className="text-[10px] text-[#15803D] shrink-0">✓</span>
                               : <button onClick={() => ideaToMyList(`item-${it.id}`, it.label, `${card.tab === 'library' ? 'library_checklist' : 'card_item'}:${it.id}`)} title="Add this step to My List" className="text-[10px] px-1.5 py-0.5 rounded-full bg-white border border-[#f0d9d0] text-[#7a5c5c] hover:text-[#3d2c2c] shrink-0">→ My List</button>}
+                            <button onClick={() => { if (confirm(`Delete "${it.label.slice(0, 60)}"?`)) deleteIdeaStep(card, it.id) }} title="Delete step" className="text-xs leading-none text-[#c9aea5] hover:text-[#b42318] shrink-0 md:opacity-0 md:group-hover:opacity-100 transition-opacity">×</button>
                           </div>
                         ))}
                       </div>
@@ -9009,7 +9103,7 @@ export default function Home() {
                 )
               })}
             </div>
-            <p className="text-xs text-[#b8958a] mt-3">To rename or delete a card, open {open.key === 'life' || open.key === 'business' || open.key === 'boys' ? 'Life Admin' : open.key === 'library' ? 'Library' : 'Parking Lot'} under More.</p>
+            <p className="text-xs text-[#b8958a] mt-3">Tap any title, note or step to edit it. Drag cards or steps to move them.</p>
           </div>
         )}
       </div>
