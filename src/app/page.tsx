@@ -68,7 +68,7 @@ export default function Home() {
   const [tasks, setTasks] = useState<Task[]>([])
   const [events, setEvents] = useState<CalendarEvent[]>([])
   const [weeklyNotes, setWeeklyNotes] = useState<WeeklyNote[]>([])
-  const [activeTab, setActiveTab] = useState<'today' | 'week' | 'roadmap' | 'life-admin' | 'parking-lot' | 'calendar' | 'thumb-equity' | 'nutrition' | 'library' | 'financial'>('life-admin')
+  const [activeTab, setActiveTab] = useState<'today' | 'week' | 'roadmap' | 'life-admin' | 'parking-lot' | 'calendar' | 'thumb-equity' | 'nutrition' | 'library' | 'financial' | 'more'>('life-admin')
   const [currentMonth, setCurrentMonth] = useState(new Date())
   const [calendarView, setCalendarView] = useState<'month' | 'week' | 'day' | 'year'>('month')
   const [calendarDate, setCalendarDate] = useState(new Date())
@@ -8474,12 +8474,40 @@ export default function Home() {
     'parking-lot': { label: 'Parking Lot', shortLabel: 'Ideas',    icon: '◆' },
     'roadmap':     { label: 'Road Map',    shortLabel: 'Road Map', icon: '▲' },
     'library':     { label: 'Library',     shortLabel: 'Library',  icon: '📚' },
-    'financial':   { label: 'Financial',   shortLabel: 'Finance',  icon: '💰' },
+    'financial':   { label: 'Money',       shortLabel: 'Money',    icon: '💰' },
     'calendar':    { label: 'Calendar',    shortLabel: 'Calendar', icon: '◻' },
     'thumb-equity':{ label: 'Thumb Equity',shortLabel: 'Thumb',    icon: '♡' },
     'nutrition':   { label: 'Nutrition',   shortLabel: 'Nutrition',icon: '🥗' },
   }
-  const orderedVisibleTabs = tabOrder.filter(id => !hiddenTabs.includes(id) && TAB_META[id])
+  // Main navigation (redesign step 1). Home shows Life Admin and Ideas shows Parking Lot until their new pages are built.
+  const MAIN_NAV: { id: string; label: string; icon: string; tab: string }[] = [
+    { id: 'home',  label: 'Home',  icon: '⌂', tab: 'life-admin' },
+    { id: 'ideas', label: 'Ideas', icon: '◆', tab: 'parking-lot' },
+    { id: 'money', label: 'Money', icon: '💰', tab: 'financial' },
+    { id: 'more',  label: 'More',  icon: '☰', tab: 'more' },
+  ]
+  const activeMainNav = activeTab === 'life-admin' ? 'home' : activeTab === 'parking-lot' ? 'ideas' : activeTab === 'financial' ? 'money' : 'more'
+  const moreTabs = [...tabOrder.filter(id => TAB_META[id]), ...Object.keys(TAB_META).filter(id => !tabOrder.includes(id))]
+  const renderMoreView = () => (
+    <div className="bg-[#fffdf9] rounded-3xl p-5 border border-[#f0d9d0]">
+      <div className="text-xs uppercase tracking-[0.28em] text-[#b8958a] mb-1">More</div>
+      <p className="text-sm text-[#7a5c5c] mb-4">All your tabs, just as they were.</p>
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+        {moreTabs.map(id => (
+          <button key={id} onClick={() => setActiveTab(id as any)}
+            className="flex items-center gap-3 bg-[#fdf0ec] hover:bg-[#f9e3db] rounded-2xl px-4 py-3 text-left transition-colors">
+            <span className="text-xl leading-none">{TAB_META[id]?.icon}</span>
+            <span className="text-sm font-medium text-[#3d2c2c]">{TAB_META[id]?.label}</span>
+          </button>
+        ))}
+        <button onClick={() => setSettingsOpen(true)}
+          className="flex items-center gap-3 bg-[#fdf0ec] hover:bg-[#f9e3db] rounded-2xl px-4 py-3 text-left transition-colors">
+          <span className="text-xl leading-none">⚙️</span>
+          <span className="text-sm font-medium text-[#3d2c2c]">Settings</span>
+        </button>
+      </div>
+    </div>
+  )
 
   return (
     <main className="min-h-screen p-3 md:p-6 max-w-[1400px] mx-auto">
@@ -8495,12 +8523,15 @@ export default function Home() {
       {/* Desktop top nav — hidden on mobile */}
       <div className="hidden md:block bg-[#fffdf9] rounded-3xl p-4 mb-4 border border-[#f0d9d0]">
         <div className="flex flex-wrap gap-2 items-center">
-          {orderedVisibleTabs.map(id => (
-            <button key={id} onClick={() => setActiveTab(id as any)}
-              className={`px-4 py-2 rounded-full text-sm font-medium transition-all ${activeTab === id ? 'bg-[#e8917a] text-white' : 'text-[#7a5c5c] hover:text-[#3d2c2c] hover:bg-[#fdf0ec]'}`}>
-              {TAB_META[id]?.label}
+          {MAIN_NAV.map(n => (
+            <button key={n.id} onClick={() => setActiveTab(n.tab as any)}
+              className={`px-4 py-2 rounded-full text-sm font-medium transition-all ${activeMainNav === n.id ? 'bg-[#e8917a] text-white' : 'text-[#7a5c5c] hover:text-[#3d2c2c] hover:bg-[#fdf0ec]'}`}>
+              {n.label}
             </button>
           ))}
+          {activeMainNav === 'more' && activeTab !== 'more' && TAB_META[activeTab] && (
+            <span className="text-sm text-[#b8958a]">› {TAB_META[activeTab].label}</span>
+          )}
           <button onClick={() => setSettingsOpen(true)}
             className="ml-auto text-[#b8958a] hover:text-[#3d2c2c] transition-colors p-1.5 rounded-full hover:bg-[#fdf0ec]" title="Settings">
             <span className="text-lg">⚙️</span>
@@ -8520,24 +8551,19 @@ export default function Home() {
         {activeTab === 'nutrition' && renderNutritionView()}
         {activeTab === 'library' && renderLibraryView()}
         {activeTab === 'financial' && renderFinancialView()}
+        {activeTab === 'more' && renderMoreView()}
       </div>
 
       {/* Mobile bottom tab bar */}
       <div className="fixed bottom-0 left-0 right-0 md:hidden bg-[#fffdf9] border-t border-[#f0d9d0] z-40 safe-area-pb">
         <div className="flex items-center overflow-x-auto scrollbar-hide px-2 py-1.5 gap-1">
-          {orderedVisibleTabs.map(id => (
-            <button key={id} onClick={() => setActiveTab(id as any)}
-              className={`flex flex-col items-center gap-0.5 px-3 py-2 rounded-2xl transition-all shrink-0 min-w-[60px] ${activeTab === id ? 'bg-[#fdf0ec] text-[#e8917a]' : 'text-[#b8958a]'}`}>
-              <span className="text-2xl leading-none">{TAB_META[id]?.icon}</span>
-              <span className={`text-[10px] leading-tight font-medium ${activeTab === id ? 'text-[#e8917a]' : 'text-[#b8958a]'}`}>{TAB_META[id]?.shortLabel}</span>
+          {MAIN_NAV.map(n => (
+            <button key={n.id} onClick={() => setActiveTab(n.tab as any)}
+              className={`flex-1 flex flex-col items-center gap-0.5 px-3 py-2 rounded-2xl transition-all min-w-[60px] ${activeMainNav === n.id ? 'bg-[#fdf0ec] text-[#e8917a]' : 'text-[#b8958a]'}`}>
+              <span className="text-2xl leading-none">{n.icon}</span>
+              <span className={`text-[10px] leading-tight font-medium ${activeMainNav === n.id ? 'text-[#e8917a]' : 'text-[#b8958a]'}`}>{n.label}</span>
             </button>
           ))}
-          {/* Gear icon always visible at end of mobile bar */}
-          <button onClick={() => setSettingsOpen(true)}
-            className="flex flex-col items-center gap-0.5 px-3 py-2 rounded-2xl transition-all shrink-0 min-w-[60px] text-[#b8958a] hover:text-[#3d2c2c]">
-            <span className="text-2xl leading-none">⚙️</span>
-            <span className="text-[10px] leading-tight font-medium text-[#b8958a]">More</span>
-          </button>
         </div>
       </div>
 
