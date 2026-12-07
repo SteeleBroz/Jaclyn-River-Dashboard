@@ -8834,6 +8834,16 @@ export default function Home() {
     read:     { label: 'Read',     main: '#A16207', tint: '#FEF6DC' },
     fyi:      { label: 'FYI',      main: '#7a5c5c', tint: '#F5EDEA' },
   }
+  // Gmail's /mail/u/<email>/ links error out when that account isn't the browser's active one.
+  // ?authuser=<email> switches to it, or asks to sign in, instead.
+  const riverEmailLink = (item: RiverItem) => {
+    const url = item.gmail_url || ''
+    const m = url.match(/^https:\/\/mail\.google\.com\/mail\/u\/([^/#?]+)\/?(#.*)?$/)
+    const acct = m ? decodeURIComponent(m[1]) : (item.mailbox || '')
+    const hash = m ? (m[2] || '#inbox') : (url.match(/#.*$/)?.[0] || '#inbox')
+    if (!acct || !/@/.test(acct)) return url
+    return `https://mail.google.com/mail/?authuser=${encodeURIComponent(acct)}${hash}`
+  }
   const setRiverDone = async (item: RiverItem, done: boolean) => {
     setRiverItems(prev => prev.map(i => i.id === item.id ? { ...i, done } : i))
     const r = await fetch('/api/river/inbox', { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: item.id, done }) })
@@ -8873,7 +8883,7 @@ export default function Home() {
                     {item.sender && <div className="text-xs text-[#b8958a] mt-0.5 break-words">{item.sender}</div>}
                     {item.summary && <div className="text-sm text-[#7a5c5c] mt-1 break-words">{item.summary}</div>}
                     <div className="flex flex-wrap gap-2 mt-1.5">
-                      {item.gmail_url && <a href={item.gmail_url} target="_blank" rel="noopener noreferrer" className="text-[11px] px-2 py-0.5 rounded-full bg-white border border-[#f0d9d0] text-[#7a5c5c] hover:text-[#3d2c2c]">Open email</a>}
+                      {item.gmail_url && <a href={riverEmailLink(item)} target="_blank" rel="noopener noreferrer" className="text-[11px] px-2 py-0.5 rounded-full bg-white border border-[#f0d9d0] text-[#7a5c5c] hover:text-[#3d2c2c]">Open email</a>}
                       {onList ? <span className="text-[11px] px-2 py-0.5 text-[#b8958a]">on My List</span>
                         : <button onClick={() => riverToMyList(item)} className="text-[11px] px-2 py-0.5 rounded-full bg-white border border-[#f0d9d0] text-[#7a5c5c] hover:text-[#3d2c2c]">→ My List</button>}
                     </div>
