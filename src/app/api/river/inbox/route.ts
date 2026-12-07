@@ -18,6 +18,11 @@ export async function PATCH(req: NextRequest) {
   const body = await req.json().catch(() => ({}))
   const { id } = body || {}
   if (!id) return NextResponse.json({ error: 'Missing id' }, { status: 400 })
+  if ('unsubscribe' in body) {
+    const { error } = await supabase.rpc('river_set_unsub', { p_secret: dbSecret(), p_id: id, p_on: !!body.unsubscribe })
+    if (error) return NextResponse.json({ error: error.message }, { status: 500 })
+    return NextResponse.json({ ok: true })
+  }
   if ('move_to' in body) {
     const { error } = await supabase.rpc('river_set_move', { p_secret: dbSecret(), p_id: id, p_folder: String(body.move_to || '') })
     if (error) return NextResponse.json({ error: error.message }, { status: 500 })

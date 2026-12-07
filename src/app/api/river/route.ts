@@ -7,8 +7,9 @@ import { supabase } from '@/lib/supabase'
 //              kind: 'todo'|'coming_up'|'sorted', priority: 'urgent'|'week'|'anytime', event_date, folder }]
 //   folders: ['School', 'Sports', ...]   replaces the folder drop-down list
 //   applied: [ids]                       folder moves River has made in Gmail
+//   unsubscribed: [ids]                  unsubscribes River has finished
 //   (a single item object at the top level also works)
-// GET ?since=<ISO>: folder changes Jaclyn picked, plus items she ticked done since that time.
+// GET ?since=<ISO>: folder changes and unsubscribe requests Jaclyn picked, plus items she ticked done since that time.
 const auth = (req: NextRequest) => {
   const apiSecret = (process.env.RIVER_API_SECRET || '').trim()
   return !!apiSecret && req.headers.get('authorization') === `Bearer ${apiSecret}`
@@ -39,6 +40,11 @@ export async function POST(req: NextRequest) {
     if (error) return NextResponse.json({ error: error.message }, { status: 500 })
     out.applied = data
   }
+  if (Array.isArray(body?.unsubscribed) && body.unsubscribed.length) {
+    const { data, error } = await supabase.rpc('river_mark_unsubscribed', { p_secret: dbSecret(), p_ids: body.unsubscribed })
+    if (error) return NextResponse.json({ error: error.message }, { status: 500 })
+    out.unsubscribed = data
+  }
   const items: any[] = Array.isArray(body?.items) ? body.items : (body?.subject ? [body] : [])
   if (items.length > 200) return NextResponse.json({ error: 'Send up to 200 items at a time' }, { status: 400 })
   const ids: string[] = []
@@ -49,6 +55,6 @@ export async function POST(req: NextRequest) {
     ids.push(data as string)
   }
   if (items.length) out.saved = ids
-  if (!items.length && out.folders === undefined && out.applied === undefined) return NextResponse.json({ error: 'Nothing to save' }, { status: 400 })
+  if (!items.length && out.folders === undefined && out.applied === undefined && out.unsubscribed === undefined) return NextResponse.json({ error: 'Nothing to save' }, { status: 400 })
   return NextResponse.json(out)
 }

@@ -351,7 +351,7 @@ export default function Home() {
   const [iowLaterOpen, setIowLaterOpen] = useState(false)
   const [iowShowAll, setIowShowAll] = useState(false)
   const [iowOpen, setIowOpen] = useState(false)
-  type RiverItem = { id: string; subject: string; sender: string | null; summary: string | null; action: string | null; due_date: string | null; gmail_url: string | null; mailbox: string | null; received_at: string | null; done: boolean; created_at: string; kind: string | null; priority: string | null; event_date: string | null; folder: string | null; move_to: string | null }
+  type RiverItem = { id: string; subject: string; sender: string | null; summary: string | null; action: string | null; due_date: string | null; gmail_url: string | null; mailbox: string | null; received_at: string | null; done: boolean; created_at: string; kind: string | null; priority: string | null; event_date: string | null; folder: string | null; move_to: string | null; unsubscribe?: boolean; unsubscribe_applied_at?: string | null }
   const [riverFolders, setRiverFolders] = useState<string[]>([])
   const [riverView, setRiverView] = useState<'coming' | 'sorted' | null>(null)
   const [riverItems, setRiverItems] = useState<RiverItem[]>([])
@@ -8880,6 +8880,11 @@ export default function Home() {
     const r = await fetch('/api/river/inbox', { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: item.id, move_to: target || '' }) })
     if (!r.ok) { setRiverItems(prev => prev.map(i => i.id === item.id ? { ...i, move_to: item.move_to } : i)); alert('Could not save, please try again.') }
   }
+  const setRiverUnsub = async (item: RiverItem, on: boolean) => {
+    setRiverItems(prev => prev.map(i => i.id === item.id ? { ...i, unsubscribe: on } : i))
+    const r = await fetch('/api/river/inbox', { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: item.id, unsubscribe: on }) })
+    if (!r.ok) { setRiverItems(prev => prev.map(i => i.id === item.id ? { ...i, unsubscribe: !on } : i)); alert('Could not save, please try again.') }
+  }
   const renderRiverRow = (item: RiverItem, dateLabel?: string) => {
     const a = RIVER_ACTIONS[(item.action || 'fyi').toLowerCase()] || RIVER_ACTIONS.fyi
     const onList = myList.some(m => m.source_ref === `river:${item.id}` && !m.done)
@@ -8912,6 +8917,7 @@ export default function Home() {
       .sort((a, b) => (b.received_at || b.created_at).localeCompare(a.received_at || a.created_at))
     const folders = Array.from(new Set([...riverFolders, ...sorted.map(s => s.folder || '').filter(Boolean)]))
     const pendingMoves = sorted.filter(s => s.move_to).length
+    const pendingUnsubs = sorted.filter(s => s.unsubscribe && !s.unsubscribe_applied_at).length
     const btn = (key: 'coming' | 'sorted', label: string, n: number) => (
       <button onClick={() => setRiverView(v => v === key ? null : key)}
         className={`text-xs px-3 py-1.5 rounded-full border transition-colors ${riverView === key ? 'bg-[#3d2c2c] text-white border-[#3d2c2c]' : 'bg-white text-[#7a5c5c] border-[#f0d9d0] hover:text-[#3d2c2c]'}`}>
@@ -8948,7 +8954,7 @@ export default function Home() {
         )}
         {riverView === 'sorted' && (
           <div className="mt-3">
-            <p className="text-xs text-[#b8958a] mb-2">Emails River filed for you. Pick a different folder if one is wrong, River moves it tonight.</p>
+            <p className="text-xs text-[#b8958a] mb-2">Emails River filed for you. Pick a different folder if one is wrong, or tap 👎 to unsubscribe. River does it tonight.</p>
             {sorted.length === 0 ? <p className="text-sm text-[#b8958a] italic">Nothing sorted in the last two weeks.</p> : (
               <div className="divide-y divide-[#f5e6e0]">
                 {sorted.map(i => (
@@ -8966,12 +8972,17 @@ export default function Home() {
                         {folders.map(f => <option key={f} value={f}>{f}</option>)}
                       </select>
                       {i.move_to && <span className="text-[10px] text-[#c2410c]">moves tonight</span>}
+                      {i.unsubscribe_applied_at
+                        ? <span className="text-[10px] text-[#15803D] whitespace-nowrap">unsubscribed</span>
+                        : <button onClick={() => setRiverUnsub(i, !i.unsubscribe)} title={i.unsubscribe ? 'Keep getting these' : 'Unsubscribe from these'}
+                            className={`text-sm leading-none px-2 py-1 rounded-lg border transition-colors ${i.unsubscribe ? 'bg-[#FDE4E1] border-[#B42318]' : 'bg-white border-[#f0d9d0] opacity-60 hover:opacity-100'}`}>👎</button>}
                     </div>
                   </div>
                 ))}
               </div>
             )}
-            {pendingMoves > 0 && <p className="text-xs text-[#c2410c] mt-2">{pendingMoves === 1 ? '1 change' : `${pendingMoves} changes`} waiting for River.</p>}
+            {pendingMoves > 0 && <p className="text-xs text-[#c2410c] mt-2">{pendingMoves === 1 ? '1 folder change' : `${pendingMoves} folder changes`} waiting for River.</p>}
+            {pendingUnsubs > 0 && <p className="text-xs text-[#B42318] mt-1">{pendingUnsubs === 1 ? '1 unsubscribe' : `${pendingUnsubs} unsubscribes`} waiting for River. Tap 👎 again to undo before tonight.</p>}
           </div>
         )}
       </div>
