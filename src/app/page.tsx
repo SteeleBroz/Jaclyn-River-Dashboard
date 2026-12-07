@@ -8782,7 +8782,7 @@ export default function Home() {
   // ---------- Idea of the week ----------
   const nyDateKey = (d: Date) => d.toLocaleDateString('en-CA', { timeZone: 'America/New_York' })
   const IOW_CATS = ['new', 'life', 'business', 'boys', 'family', 'movies', 'vacations']
-  const ideaOfWeek = (() => {
+  const getIdeaOfWeek = () => {
     const today = nyDateKey(new Date())
     const pool = IOW_CATS.flatMap(cat => (ideaCardsByCat[cat] || []).map(card => ({ card, cat, ref: `${card.tab}:${card.id}` })))
       .filter(x => !myList.some(i => i.source_ref === x.ref))
@@ -8791,7 +8791,7 @@ export default function Home() {
     if (!pool.length) return null
     const week = Math.floor((Date.now() / 86400000 + 3) / 7)
     return pool[(week * 7919) % pool.length]
-  })()
+  }
   const snoozeIdea = async (ref: string, until: string, reason: string) => {
     setIdeaSnooze(prev => ({ ...prev, [ref]: until }))
     setIowLaterOpen(false)
@@ -8802,7 +8802,7 @@ export default function Home() {
     const d = new Date(); const day = d.getDay(); d.setDate(d.getDate() + ((8 - day) % 7 || 7)); return nyDateKey(d)
   }
   const renderIdeaOfWeek = () => {
-    const pick = ideaOfWeek
+    const pick = getIdeaOfWeek()
     const cat = pick ? IDEA_CATS.find(c => c.key === pick.cat) : null
     const steps = pick ? ideaSteps(pick.card) : []
     return (
