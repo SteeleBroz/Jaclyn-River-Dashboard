@@ -1,25 +1,54 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { supabase } from '@/lib/supabase'
 
-// River posts important emails here. Auth: Authorization: Bearer <RIVER_API_SECRET>.
-// Body: one item or { items: [...] }. Fields: subject, sender, summary, action
-// (reply|pay|sign|read|schedule|fyi), due_date (YYYY-MM-DD), gmail_url, mailbox, received_at, external_id.
-export async function POST(req: NextRequest) {
+// River's endpoint. Auth: Authorization: Bearer <RIVER_API_SECRET>.
+// POST body (any combination):
+//   items:   [{ subject, sender, summary, action, due_date, gmail_url, mailbox, received_at, external_id,
+//              kind: 'todo'|'coming_up'|'sorted', priority: 'urgent'|'week'|'anytime', event_date, folder }]
+//   folders: ['School', 'Sports', ...]   replaces the folder drop-down list
+//   applied: [ids]                       folder moves River has made in Gmail
+//   (a single item object at the top level also works)
+// GET ?since=<ISO>: folder changes Jaclyn picked, plus items she ticked done since that time.
+const auth = (req: NextRequest) => {
   const apiSecret = (process.env.RIVER_API_SECRET || '').trim()
-  const dbSecret = (process.env.RIVER_DB_SECRET || '').trim()
-  if (!apiSecret || req.headers.get('authorization') !== `Bearer ${apiSecret}`) {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
-  }
+  return !!apiSecret && req.headers.get('authorization') === `Bearer ${apiSecret}`
+}
+const dbSecret = () => (process.env.RIVER_DB_SECRET || '').trim()
+
+export async function GET(req: NextRequest) {
+  if (!auth(req)) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+  const since = req.nextUrl.searchParams.get('since')
+  const { data, error } = await supabase.rpc('river_changes', { p_secret: dbSecret(), p_since: since || null })
+  if (error) return NextResponse.json({ error: error.message }, { status: 500 })
+  return NextResponse.json(data, { headers: { 'cache-control': 'no-store' } })
+}
+
+export async function POST(req: NextRequest) {
+  if (!auth(req)) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   let body: any
   try { body = await req.json() } catch { return NextResponse.json({ error: 'Invalid JSON' }, { status: 400 }) }
-  const items: any[] = Array.isArray(body?.items) ? body.items : [body]
-  if (!items.length || items.length > 50) return NextResponse.json({ error: 'Send 1 to 50 items' }, { status: 400 })
+  const out: any = { ok: true }
+  if (Array.isArray(body?.folders)) {
+    const names = body.folders.map((f: any) => String(f || '').trim()).filter(Boolean).slice(0, 100)
+    const { error } = await supabase.rpc('river_set_folders', { p_secret: dbSecret(), p_names: names })
+    if (error) return NextResponse.json({ error: error.message }, { status: 500 })
+    out.folders = names.length
+  }
+  if (Array.isArray(body?.applied) && body.applied.length) {
+    const { data, error } = await supabase.rpc('river_mark_applied', { p_secret: dbSecret(), p_ids: body.applied })
+    if (error) return NextResponse.json({ error: error.message }, { status: 500 })
+    out.applied = data
+  }
+  const items: any[] = Array.isArray(body?.items) ? body.items : (body?.subject ? [body] : [])
+  if (items.length > 200) return NextResponse.json({ error: 'Send up to 200 items at a time' }, { status: 400 })
   const ids: string[] = []
   for (const it of items) {
     if (!it || typeof it.subject !== 'string' || !it.subject.trim()) return NextResponse.json({ error: 'Each item needs a subject', saved: ids }, { status: 400 })
-    const { data, error } = await supabase.rpc('river_add', { p_secret: dbSecret, p: it })
+    const { data, error } = await supabase.rpc('river_add', { p_secret: dbSecret(), p: it })
     if (error) return NextResponse.json({ error: error.message, saved: ids }, { status: 500 })
     ids.push(data as string)
   }
-  return NextResponse.json({ ok: true, saved: ids })
+  if (items.length) out.saved = ids
+  if (!items.length && out.folders === undefined && out.applied === undefined) return NextResponse.json({ error: 'Nothing to save' }, { status: 400 })
+  return NextResponse.json(out)
 }

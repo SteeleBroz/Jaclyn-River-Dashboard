@@ -6,15 +6,24 @@ export const dynamic = 'force-dynamic'
 const dbSecret = () => (process.env.RIVER_DB_SECRET || '').trim()
 
 export async function GET() {
-  const { data, error } = await supabase.rpc('river_list', { p_secret: dbSecret() })
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 })
-  return NextResponse.json({ items: data || [] }, { headers: { 'cache-control': 'no-store' } })
+  const [items, folders] = await Promise.all([
+    supabase.rpc('river_list', { p_secret: dbSecret() }),
+    supabase.rpc('river_folders_list', { p_secret: dbSecret() }),
+  ])
+  if (items.error) return NextResponse.json({ error: items.error.message }, { status: 500 })
+  return NextResponse.json({ items: items.data || [], folders: (folders.data || []) as string[] }, { headers: { 'cache-control': 'no-store' } })
 }
 
 export async function PATCH(req: NextRequest) {
-  const { id, done } = await req.json().catch(() => ({}))
+  const body = await req.json().catch(() => ({}))
+  const { id } = body || {}
   if (!id) return NextResponse.json({ error: 'Missing id' }, { status: 400 })
-  const { error } = await supabase.rpc('river_set_done', { p_secret: dbSecret(), p_id: id, p_done: !!done })
+  if ('move_to' in body) {
+    const { error } = await supabase.rpc('river_set_move', { p_secret: dbSecret(), p_id: id, p_folder: String(body.move_to || '') })
+    if (error) return NextResponse.json({ error: error.message }, { status: 500 })
+    return NextResponse.json({ ok: true })
+  }
+  const { error } = await supabase.rpc('river_set_done', { p_secret: dbSecret(), p_id: id, p_done: !!body.done })
   if (error) return NextResponse.json({ error: error.message }, { status: 500 })
   return NextResponse.json({ ok: true })
 }

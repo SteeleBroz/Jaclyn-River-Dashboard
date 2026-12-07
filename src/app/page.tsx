@@ -351,7 +351,9 @@ export default function Home() {
   const [iowLaterOpen, setIowLaterOpen] = useState(false)
   const [iowShowAll, setIowShowAll] = useState(false)
   const [iowOpen, setIowOpen] = useState(false)
-  type RiverItem = { id: string; subject: string; sender: string | null; summary: string | null; action: string | null; due_date: string | null; gmail_url: string | null; mailbox: string | null; received_at: string | null; done: boolean; created_at: string }
+  type RiverItem = { id: string; subject: string; sender: string | null; summary: string | null; action: string | null; due_date: string | null; gmail_url: string | null; mailbox: string | null; received_at: string | null; done: boolean; created_at: string; kind: string | null; priority: string | null; event_date: string | null; folder: string | null; move_to: string | null }
+  const [riverFolders, setRiverFolders] = useState<string[]>([])
+  const [riverView, setRiverView] = useState<'coming' | 'sorted' | null>(null)
   const [riverItems, setRiverItems] = useState<RiverItem[]>([])
   const [riverLoaded, setRiverLoaded] = useState(false)
   const [riverShowAll, setRiverShowAll] = useState(false)
@@ -810,7 +812,7 @@ export default function Home() {
     supabase.from('my_list').select('*').order('sort_order').order('created_at').then(({ data }) => {
       if (data) setMyList(data as MyListItem[])
     })
-    fetch('/api/river/inbox', { cache: 'no-store' }).then(r => r.ok ? r.json() : { items: [] }).then(d => { setRiverItems(d.items || []); setRiverLoaded(true) }).catch(() => setRiverLoaded(true))
+    fetch('/api/river/inbox', { cache: 'no-store' }).then(r => r.ok ? r.json() : { items: [] }).then(d => { setRiverItems(d.items || []); setRiverFolders(d.folders || []); setRiverLoaded(true) }).catch(() => setRiverLoaded(true))
     supabase.from('idea_snooze').select('ref, until').then(({ data }) => {
       if (data) setIdeaSnooze(Object.fromEntries((data as { ref: string; until: string }[]).map(r => [r.ref, r.until])))
     })
@@ -8855,48 +8857,121 @@ export default function Home() {
     if (error || !data) { alert('Could not add, please try again.'); return }
     setMyList(prev => [...prev, data as MyListItem])
   }
+  const riverDayLabel = (d: string) => new Date(d + 'T12:00:00').toLocaleDateString('en-US', { weekday: 'short', month: 'numeric', day: 'numeric' })
+  const riverGroupOf = (item: RiverItem): 'urgent' | 'week' | 'anytime' => {
+    const p = (item.priority || '').toLowerCase()
+    if (p === 'urgent' || p === 'week' || p === 'anytime') return p
+    if (item.due_date) {
+      const days = (new Date(item.due_date + 'T12:00:00').getTime() - Date.now()) / 86400000
+      if (days <= 2) return 'urgent'
+      if (days <= 7) return 'week'
+    }
+    return 'anytime'
+  }
+  const RIVER_GROUPS = [
+    { key: 'urgent',  label: 'Urgent',    main: '#B42318', tint: '#FDE4E1' },
+    { key: 'week',    label: 'This week', main: '#C2410C', tint: '#FFEDD5' },
+    { key: 'anytime', label: 'Anytime',   main: '#64748B', tint: '#F1F5F9' },
+  ] as const
+  const setRiverMove = async (item: RiverItem, folder: string) => {
+    const target = folder === (item.folder || '') ? null : folder
+    setRiverItems(prev => prev.map(i => i.id === item.id ? { ...i, move_to: target } : i))
+    const r = await fetch('/api/river/inbox', { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: item.id, move_to: target || '' }) })
+    if (!r.ok) { setRiverItems(prev => prev.map(i => i.id === item.id ? { ...i, move_to: item.move_to } : i)); alert('Could not save, please try again.') }
+  }
+  const renderRiverRow = (item: RiverItem, dateLabel?: string) => {
+    const a = RIVER_ACTIONS[(item.action || 'fyi').toLowerCase()] || RIVER_ACTIONS.fyi
+    const onList = myList.some(m => m.source_ref === `river:${item.id}` && !m.done)
+    return (
+      <div key={item.id} className="py-2.5 flex items-start gap-3">
+        <input type="checkbox" checked={false} onChange={() => setRiverDone(item, true)} title="Done" className="w-4 h-4 mt-1 accent-[#e8917a] shrink-0 cursor-pointer" />
+        <div className="flex-1 min-w-0">
+          <div className="flex flex-wrap items-center gap-1.5">
+            {dateLabel && <span className="text-[11px] px-2 py-0.5 rounded-lg font-semibold bg-[#E3EEFF] text-[#1D4ED8]">{dateLabel}</span>}
+            {!dateLabel && <span className="text-[11px] px-2 py-0.5 rounded-lg font-semibold" style={{ backgroundColor: a.tint, color: a.main }}>{a.label}</span>}
+            {!dateLabel && item.due_date && <span className="text-[11px] px-2 py-0.5 rounded-lg bg-[#fdf0ec] text-[#b42318]">by {riverDayLabel(item.due_date)}</span>}
+            <span className="text-sm font-semibold text-[#3d2c2c] break-words">{item.subject}</span>
+          </div>
+          {item.sender && <div className="text-xs text-[#b8958a] mt-0.5 break-words">{item.sender}</div>}
+          {item.summary && <div className="text-sm text-[#7a5c5c] mt-1 break-words">{item.summary}</div>}
+          <div className="flex flex-wrap gap-2 mt-1.5">
+            {item.gmail_url && <a href={riverEmailLink(item)} target="_blank" rel="noopener noreferrer" className="text-[11px] px-2 py-0.5 rounded-full bg-white border border-[#f0d9d0] text-[#7a5c5c] hover:text-[#3d2c2c]">Open email</a>}
+            {onList ? <span className="text-[11px] px-2 py-0.5 text-[#b8958a]">on My List</span>
+              : <button onClick={() => riverToMyList(item)} className="text-[11px] px-2 py-0.5 rounded-full bg-white border border-[#f0d9d0] text-[#7a5c5c] hover:text-[#3d2c2c]">→ My List</button>}
+          </div>
+        </div>
+      </div>
+    )
+  }
   const renderFromRiver = () => {
-    const open = riverItems.filter(i => !i.done)
-    const shown = riverShowAll ? open : open.slice(0, 5)
+    const todos = riverItems.filter(i => !i.done && (i.kind || 'todo') === 'todo')
+    const coming = riverItems.filter(i => !i.done && i.kind === 'coming_up')
+      .sort((a, b) => (a.event_date || a.due_date || '9999').localeCompare(b.event_date || b.due_date || '9999'))
+    const sorted = riverItems.filter(i => i.kind === 'sorted')
+      .sort((a, b) => (b.received_at || b.created_at).localeCompare(a.received_at || a.created_at))
+    const folders = Array.from(new Set([...riverFolders, ...sorted.map(s => s.folder || '').filter(Boolean)]))
+    const pendingMoves = sorted.filter(s => s.move_to).length
+    const btn = (key: 'coming' | 'sorted', label: string, n: number) => (
+      <button onClick={() => setRiverView(v => v === key ? null : key)}
+        className={`text-xs px-3 py-1.5 rounded-full border transition-colors ${riverView === key ? 'bg-[#3d2c2c] text-white border-[#3d2c2c]' : 'bg-white text-[#7a5c5c] border-[#f0d9d0] hover:text-[#3d2c2c]'}`}>
+        {riverView === key ? '▾' : '▸'} {label} ({n})
+      </button>
+    )
     return (
       <div className="bg-[#fffdf9] rounded-3xl p-5 border border-[#f0d9d0]">
-        <div className="flex items-baseline justify-between mb-3">
+        <div className="flex items-baseline justify-between mb-2">
           <div className="text-xs uppercase tracking-[0.2em] font-semibold text-[#7a5c5c]">From River</div>
-          <span className="text-xs text-[#b8958a]">{open.length ? open.length === 1 ? '1 email needs you' : `${open.length} emails need you` : ''}</span>
+          <span className="text-xs text-[#b8958a]">{todos.length ? (todos.length === 1 ? '1 email needs you' : `${todos.length} emails need you`) : ''}</span>
         </div>
         {!riverLoaded ? <p className="text-sm text-[#b8958a] italic">Loading...</p>
-          : open.length === 0 ? <p className="text-sm text-[#b8958a] italic">Nothing from River right now.</p>
-          : (
-          <div className="divide-y divide-[#f5e6e0]">
-            {shown.map(item => {
-              const a = RIVER_ACTIONS[(item.action || 'fyi').toLowerCase()] || RIVER_ACTIONS.fyi
-              const onList = myList.some(m => m.source_ref === `river:${item.id}` && !m.done)
-              return (
-                <div key={item.id} className="py-2.5 flex items-start gap-3">
-                  <input type="checkbox" checked={false} onChange={() => setRiverDone(item, true)} title="Done" className="w-4 h-4 mt-1 accent-[#e8917a] shrink-0 cursor-pointer" />
-                  <div className="flex-1 min-w-0">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="text-[11px] px-2 py-0.5 rounded-lg font-semibold" style={{ backgroundColor: a.tint, color: a.main }}>{a.label}</span>
-                      {item.due_date && <span className="text-[11px] px-2 py-0.5 rounded-lg bg-[#fdf0ec] text-[#b42318]">by {new Date(item.due_date + 'T12:00:00').toLocaleDateString('en-US', { weekday: 'short', month: 'numeric', day: 'numeric' })}</span>}
-                      <span className="text-sm font-semibold text-[#3d2c2c] break-words">{item.subject}</span>
-                    </div>
-                    {item.sender && <div className="text-xs text-[#b8958a] mt-0.5 break-words">{item.sender}</div>}
-                    {item.summary && <div className="text-sm text-[#7a5c5c] mt-1 break-words">{item.summary}</div>}
-                    <div className="flex flex-wrap gap-2 mt-1.5">
-                      {item.gmail_url && <a href={riverEmailLink(item)} target="_blank" rel="noopener noreferrer" className="text-[11px] px-2 py-0.5 rounded-full bg-white border border-[#f0d9d0] text-[#7a5c5c] hover:text-[#3d2c2c]">Open email</a>}
-                      {onList ? <span className="text-[11px] px-2 py-0.5 text-[#b8958a]">on My List</span>
-                        : <button onClick={() => riverToMyList(item)} className="text-[11px] px-2 py-0.5 rounded-full bg-white border border-[#f0d9d0] text-[#7a5c5c] hover:text-[#3d2c2c]">→ My List</button>}
-                    </div>
-                  </div>
-                </div>
-              )
-            })}
+          : todos.length === 0 ? <p className="text-sm text-[#b8958a] italic">Nothing from River right now.</p>
+          : RIVER_GROUPS.map(g => {
+            const list = todos.filter(i => riverGroupOf(i) === g.key)
+            if (!list.length) return null
+            return (
+              <div key={g.key} className="mt-2 rounded-2xl border-l-4 pl-3 pr-1" style={{ borderLeftColor: g.main, backgroundColor: g.tint + '66' }}>
+                <div className="text-[11px] uppercase tracking-[0.15em] font-semibold pt-2" style={{ color: g.main }}>{g.label} ({list.length})</div>
+                <div className="divide-y divide-[#f5e6e0]">{list.map(i => renderRiverRow(i))}</div>
+              </div>
+            )
+          })}
+        <div className="flex flex-wrap gap-2 mt-3">
+          {btn('coming', 'Coming up', coming.length)}
+          {btn('sorted', 'Sorted', sorted.length)}
+        </div>
+        {riverView === 'coming' && (
+          <div className="mt-3 rounded-2xl border-l-4 pl-3 pr-1" style={{ borderLeftColor: '#1D4ED8', backgroundColor: '#E3EEFF66' }}>
+            {coming.length === 0 ? <p className="text-sm text-[#b8958a] italic py-3">Nothing coming up yet.</p>
+              : <div className="divide-y divide-[#f5e6e0]">{coming.map(i => renderRiverRow(i, (i.event_date || i.due_date) ? riverDayLabel((i.event_date || i.due_date) as string) : 'Soon'))}</div>}
           </div>
         )}
-        {open.length > 5 && (
-          <button onClick={() => setRiverShowAll(v => !v)} className="mt-2 text-sm text-[#b8958a] hover:text-[#3d2c2c]">
-            {riverShowAll ? 'Show less' : `Show ${open.length - 5} more`}
-          </button>
+        {riverView === 'sorted' && (
+          <div className="mt-3">
+            <p className="text-xs text-[#b8958a] mb-2">Emails River filed for you. Pick a different folder if one is wrong, River moves it tonight.</p>
+            {sorted.length === 0 ? <p className="text-sm text-[#b8958a] italic">Nothing sorted in the last two weeks.</p> : (
+              <div className="divide-y divide-[#f5e6e0]">
+                {sorted.map(i => (
+                  <div key={i.id} className="py-2 flex flex-col sm:flex-row sm:items-center gap-1.5 sm:gap-3">
+                    <div className="flex-1 min-w-0">
+                      <div className="text-sm text-[#3d2c2c] break-words">
+                        {i.gmail_url ? <a href={riverEmailLink(i)} target="_blank" rel="noopener noreferrer" className="hover:text-[#e8917a]">{i.subject}</a> : i.subject}
+                      </div>
+                      <div className="text-xs text-[#b8958a] break-words">{[i.sender, i.received_at ? new Date(i.received_at).toLocaleDateString('en-US', { month: 'numeric', day: 'numeric' }) : ''].filter(Boolean).join(', ')}</div>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <select value={i.move_to || i.folder || ''} onChange={e => setRiverMove(i, e.target.value)}
+                        className={`text-xs rounded-lg px-2 py-1 border outline-none ${i.move_to ? 'border-[#e8917a] bg-[#fdf0ec] text-[#3d2c2c]' : 'border-[#f0d9d0] bg-white text-[#7a5c5c]'}`}>
+                        {!i.folder && <option value="">No folder</option>}
+                        {folders.map(f => <option key={f} value={f}>{f}</option>)}
+                      </select>
+                      {i.move_to && <span className="text-[10px] text-[#c2410c]">moves tonight</span>}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+            {pendingMoves > 0 && <p className="text-xs text-[#c2410c] mt-2">{pendingMoves === 1 ? '1 change' : `${pendingMoves} changes`} waiting for River.</p>}
+          </div>
         )}
       </div>
     )
