@@ -349,6 +349,7 @@ export default function Home() {
   const [ideasOpenCat, setIdeasOpenCat] = useState<string | null>(null)
   const [ideaSnooze, setIdeaSnooze] = useState<Record<string, string>>({})
   const [iowLaterOpen, setIowLaterOpen] = useState(false)
+  const [iowShowAll, setIowShowAll] = useState(false)
   const [ideasNew, setIdeasNew] = useState('')
   const [ideasAdded, setIdeasAdded] = useState<string[]>([])
   const [ideasNewCard, setIdeasNewCard] = useState('')
@@ -8815,13 +8816,30 @@ export default function Home() {
           <p className="text-sm text-[#b8958a] italic">No ideas waiting right now.</p>
         ) : (
           <>
-            <button onClick={() => { setActiveTab('ideas'); setIdeasOpenCat(pick.cat) }} className="text-left w-full">
-              <div className="text-[15px] font-semibold text-[#3d2c2c] break-words hover:text-[#e8917a]">{pick.card.title}</div>
-              {pick.card.notes && <div className="text-xs text-[#7a5c5c] mt-1 break-words line-clamp-2">{pick.card.notes}</div>}
-              {steps.length > 0 && <div className="text-xs text-[#b8958a] mt-1">{steps.filter(s => !s.completed).length} of {steps.length} steps open</div>}
-            </button>
+            <div className="text-[15px] font-semibold text-[#3d2c2c] break-words">{pick.card.title}</div>
+            {pick.card.notes && <div className="text-sm text-[#7a5c5c] mt-1.5 break-words whitespace-pre-wrap">{pick.card.notes}</div>}
+            {steps.length > 0 && (
+              <div className="mt-3">
+                <div className="text-xs text-[#b8958a] mb-1.5">What's involved, {steps.filter(s => !s.completed).length} of {steps.length} steps left</div>
+                <div className="space-y-1.5">
+                  {(iowShowAll ? steps : steps.slice(0, 5)).map(st => (
+                    <label key={st.id} className="flex items-start gap-2 cursor-pointer">
+                      <input type="checkbox" checked={st.completed} onChange={() => toggleIdeaStep(pick.card, st)} className="w-4 h-4 mt-0.5 accent-[#e8917a] shrink-0" />
+                      <span className={`text-sm break-words ${st.completed ? 'line-through text-[#c9aea5]' : 'text-[#3d2c2c]'}`}>{st.label}</span>
+                    </label>
+                  ))}
+                </div>
+                {steps.length > 5 && (
+                  <button onClick={() => setIowShowAll(v => !v)} className="mt-1.5 text-xs text-[#b8958a] hover:text-[#3d2c2c]">
+                    {iowShowAll ? 'Show less' : `Show ${steps.length - 5} more`}
+                  </button>
+                )}
+              </div>
+            )}
+            {!pick.card.notes && steps.length === 0 && <div className="text-sm text-[#b8958a] mt-1.5 italic">No notes or steps yet.</div>}
+            <button onClick={() => { setActiveTab('ideas'); setIdeasOpenCat(pick.cat) }} className="mt-2 text-xs text-[#b8958a] hover:text-[#e8917a]">Open on Life page →</button>
             <div className="flex flex-wrap gap-2 mt-3">
-              <button onClick={() => ideaToMyList(pick.card.key, pick.card.title, pick.ref)} className="px-4 py-1.5 rounded-xl bg-[#e8917a] text-white text-sm font-medium hover:bg-[#d4745d]">Do it</button>
+              <button onClick={() => ideaToMyList(pick.card.key, pick.card.title, pick.ref)} title="Add this to My List" className="px-4 py-1.5 rounded-xl bg-[#e8917a] text-white text-sm font-medium hover:bg-[#d4745d]">Do it</button>
               <button onClick={() => setIowLaterOpen(v => !v)} className="px-4 py-1.5 rounded-xl bg-white border border-[#f0d9d0] text-sm text-[#7a5c5c] hover:text-[#3d2c2c]">Later</button>
               <button onClick={() => snoozeIdea(pick.ref, nextMonday(), 'skip')} className="px-4 py-1.5 rounded-xl bg-white border border-[#f0d9d0] text-sm text-[#7a5c5c] hover:text-[#3d2c2c]">Skip</button>
             </div>
