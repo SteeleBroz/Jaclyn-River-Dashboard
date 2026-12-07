@@ -2846,8 +2846,8 @@ export default function Home() {
   }
 
   const getFolderColor = (folderName: string) => {
-    // Kids match the Sports Schedule app, Family (PERSONAL) is teal
-    const SPORTS_COLORS: Record<string, string> = { STRYKER: '#15803D', MAVERICK: '#7E22CE', CANNON: '#BE123C', MISSILE: '#1D4ED8', PERSONAL: '#0F766E', FAMILY: '#0F766E' }
+    // Kids match the Sports Schedule app, Family (PERSONAL) is yellow, School is pink
+    const SPORTS_COLORS: Record<string, string> = { STRYKER: '#15803D', MAVERICK: '#7E22CE', CANNON: '#BE123C', MISSILE: '#1D4ED8', PERSONAL: '#A16207', FAMILY: '#A16207', SCHOOL: '#DB2777' }
     const fixed = SPORTS_COLORS[(folderName || '').toUpperCase()]
     if (fixed) return fixed
     const folder = folders.find(f => f.name === folderName)
@@ -8674,7 +8674,8 @@ export default function Home() {
     MAVERICK: { main: '#7E22CE', tint: '#F0E6FF', label: 'Maverick' },
     CANNON:   { main: '#BE123C', tint: '#FDE4EA', label: 'Cannon' },
     MISSILE:  { main: '#1D4ED8', tint: '#E3EEFF', label: 'Missile' },
-    FAMILY:   { main: '#0F766E', tint: '#DDF3F0', label: 'Family' },
+    FAMILY:   { main: '#A16207', tint: '#FEF3C7', label: 'Family' },
+    SCHOOL:   { main: '#DB2777', tint: '#FFE4F3', label: 'School' },
   }
   const homeColor = (folder: string) => HOME_COLORS[(folder || '').toUpperCase()] || HOME_COLORS.FAMILY
   const homeWeekDays = (() => {
@@ -8814,7 +8815,7 @@ export default function Home() {
             })}
           </div>
           <div className="flex flex-wrap gap-1.5 mt-3">
-            {['STRYKER', 'MAVERICK', 'CANNON', 'MISSILE', 'FAMILY'].map(k => (
+            {['STRYKER', 'MAVERICK', 'CANNON', 'MISSILE', 'FAMILY', 'SCHOOL'].map(k => (
               <span key={k} className="text-[11px] px-2.5 py-0.5 rounded-lg font-medium" style={{ backgroundColor: HOME_COLORS[k].tint, color: HOME_COLORS[k].main }}>{HOME_COLORS[k].label}</span>
             ))}
           </div>
