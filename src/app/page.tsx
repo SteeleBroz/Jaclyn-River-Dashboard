@@ -68,7 +68,7 @@ export default function Home() {
   const [tasks, setTasks] = useState<Task[]>([])
   const [events, setEvents] = useState<CalendarEvent[]>([])
   const [weeklyNotes, setWeeklyNotes] = useState<WeeklyNote[]>([])
-  const [activeTab, setActiveTab] = useState<'today' | 'week' | 'roadmap' | 'life-admin' | 'parking-lot' | 'calendar' | 'thumb-equity' | 'nutrition' | 'library' | 'financial' | 'more'>('life-admin')
+  const [activeTab, setActiveTab] = useState<'today' | 'week' | 'roadmap' | 'life-admin' | 'parking-lot' | 'calendar' | 'thumb-equity' | 'nutrition' | 'library' | 'financial' | 'more' | 'home'>('home')
   const [currentMonth, setCurrentMonth] = useState(new Date())
   const [calendarView, setCalendarView] = useState<'month' | 'week' | 'day' | 'year'>('month')
   const [calendarDate, setCalendarDate] = useState(new Date())
@@ -334,6 +334,15 @@ export default function Home() {
   // Abundance tracker
   const DEFAULT_ABUNDANCE_SOURCES = ['Work/Paycheck', 'Business (SteeleBroz)', 'Gift', 'Freebie', 'Tips', 'Winnings', 'Refund/Cashback', 'Other']
   const [abundance, setAbundance] = useState<AbundanceEntry[]>([])
+  // My List (redesign step 2)
+  type MyListItem = { id: string; title: string; notes: string | null; due_date: string | null; done: boolean; done_at: string | null; sort_order: number; source: string; source_ref: string | null; created_at: string; updated_at: string }
+  const [myList, setMyList] = useState<MyListItem[]>([])
+  const [myListNew, setMyListNew] = useState('')
+  const [myListEditId, setMyListEditId] = useState<string | null>(null)
+  const [myListDateId, setMyListDateId] = useState<string | null>(null)
+  const [myListShowDone, setMyListShowDone] = useState(false)
+  const [myDragId, setMyDragId] = useState<string | null>(null)
+  const [myOverId, setMyOverId] = useState<string | null>(null)
   const [abundanceSources, setAbundanceSources] = useState<string[]>(DEFAULT_ABUNDANCE_SOURCES)
   const [abKind, setAbKind] = useState<'cash' | 'item'>('cash')
   const [abAmount, setAbAmount] = useState('')
@@ -773,6 +782,9 @@ export default function Home() {
   useEffect(() => {
     supabase.from('abundance_log').select('*').order('received_on').order('created_at').then(({ data }) => {
       if (data) setAbundance(data as AbundanceEntry[])
+    })
+    supabase.from('my_list').select('*').order('sort_order').order('created_at').then(({ data }) => {
+      if (data) setMyList(data as MyListItem[])
     })
   }, [])
 
@@ -8479,14 +8491,133 @@ export default function Home() {
     'thumb-equity':{ label: 'Thumb Equity',shortLabel: 'Thumb',    icon: '♡' },
     'nutrition':   { label: 'Nutrition',   shortLabel: 'Nutrition',icon: '🥗' },
   }
+
+  // ---------- My List (Home) ----------
+  const myOpen = myList.filter(i => !i.done).sort((a, b) => a.sort_order - b.sort_order)
+  const myDone = myList.filter(i => i.done).sort((a, b) => (b.done_at || '').localeCompare(a.done_at || ''))
+  const saveMyOrder = async (ordered: MyListItem[]) => {
+    const withOrder = ordered.map((i, idx) => ({ ...i, sort_order: idx }))
+    setMyList(prev => prev.map(p => withOrder.find(w => w.id === p.id) || p))
+    await Promise.all(withOrder.map(i => supabase.from('my_list').update({ sort_order: i.sort_order, updated_at: new Date().toISOString() }).eq('id', i.id)))
+  }
+  const moveMyItem = (id: string, dir: -1 | 1) => {
+    const arr = [...myOpen]; const i = arr.findIndex(x => x.id === id); const j = i + dir
+    if (i < 0 || j < 0 || j >= arr.length) return
+    ;[arr[i], arr[j]] = [arr[j], arr[i]]; saveMyOrder(arr)
+  }
+  const dropMyItem = (targetId: string) => {
+    if (!myDragId || myDragId === targetId) return
+    const arr = [...myOpen]; const from = arr.findIndex(x => x.id === myDragId); const to = arr.findIndex(x => x.id === targetId)
+    if (from < 0 || to < 0) return
+    const [m] = arr.splice(from, 1); arr.splice(to, 0, m); saveMyOrder(arr)
+  }
+  const addMyItem = async () => {
+    const title = myListNew.trim(); if (!title) return
+    setMyListNew('')
+    const minOrder = myOpen.length ? Math.min(...myOpen.map(i => i.sort_order)) - 1 : 0
+    const { data, error } = await supabase.from('my_list').insert({ title, sort_order: minOrder, source: 'me' }).select().single()
+    if (error || !data) { alert('Could not save, please try again.'); setMyListNew(title); return }
+    setMyList(prev => [...prev, data as MyListItem])
+  }
+  const updateMyItem = async (id: string, patch: Partial<MyListItem>) => {
+    setMyList(prev => prev.map(i => i.id === id ? { ...i, ...patch } : i))
+    await supabase.from('my_list').update({ ...patch, updated_at: new Date().toISOString() }).eq('id', id)
+  }
+  const toggleMyItem = (item: MyListItem) => updateMyItem(item.id, item.done ? { done: false, done_at: null } : { done: true, done_at: new Date().toISOString() })
+  const deleteMyItem = async (item: MyListItem) => {
+    if (!confirm(`Delete "${item.title}"?`)) return
+    setMyList(prev => prev.filter(i => i.id !== item.id))
+    await supabase.from('my_list').delete().eq('id', item.id)
+  }
+  const dueTag = (d: string) => {
+    const due = new Date(d + 'T12:00:00'); const today = new Date(); today.setHours(12, 0, 0, 0)
+    const days = Math.round((due.getTime() - today.getTime()) / 86400000)
+    const label = due.toLocaleDateString('en-US', { weekday: 'short', month: 'numeric', day: 'numeric' })
+    const soon = days <= 2
+    return <span className={`text-[11px] px-2 py-0.5 rounded-full shrink-0 ${soon ? 'bg-[#fde4e4] text-[#b42318]' : 'bg-[#f3ede9] text-[#7a5c5c]'}`}>{days < 0 ? 'overdue' : 'due'} {label}</span>
+  }
+  const renderMyRow = (item: MyListItem, idx: number) => (
+    <div key={item.id}
+      draggable={!item.done && myListEditId !== item.id}
+      onDragStart={e => { e.stopPropagation(); setMyDragId(item.id) }}
+      onDragOver={e => { e.preventDefault(); if (myDragId && myOverId !== item.id) setMyOverId(item.id) }}
+      onDrop={e => { e.preventDefault(); dropMyItem(item.id); setMyDragId(null); setMyOverId(null) }}
+      onDragEnd={() => { setMyDragId(null); setMyOverId(null) }}
+      className={`group flex items-start gap-2 px-2 py-2 rounded-xl transition-colors ${myOverId === item.id && myDragId !== item.id ? 'bg-[#fdf0ec] ring-1 ring-[#e8917a]' : 'hover:bg-[#fdf6f3]'} ${myDragId === item.id ? 'opacity-40' : ''}`}>
+      {!item.done && (
+        <div className="flex flex-col items-center shrink-0 pt-0.5">
+          <button onClick={() => moveMyItem(item.id, -1)} disabled={idx === 0} className="text-[10px] leading-none text-[#c9aea5] hover:text-[#3d2c2c] disabled:opacity-20">▲</button>
+          <span className="text-[#d8c2ba] text-xs leading-none cursor-grab select-none hidden md:block">⋮⋮</span>
+          <button onClick={() => moveMyItem(item.id, 1)} disabled={idx === myOpen.length - 1} className="text-[10px] leading-none text-[#c9aea5] hover:text-[#3d2c2c] disabled:opacity-20">▼</button>
+        </div>
+      )}
+      <input type="checkbox" checked={item.done} onChange={() => toggleMyItem(item)} className="mt-1 w-4 h-4 accent-[#e8917a] shrink-0 cursor-pointer" />
+      <div className="flex-1 min-w-0">
+        {myListEditId === item.id ? (
+          <input autoFocus defaultValue={item.title}
+            onBlur={e => { const v = e.target.value.trim(); setMyListEditId(null); if (v && v !== item.title) updateMyItem(item.id, { title: v }) }}
+            onKeyDown={e => { if (e.key === 'Enter') e.currentTarget.blur(); if (e.key === 'Escape') setMyListEditId(null) }}
+            className="w-full text-sm text-[#3d2c2c] bg-white border border-[#f0d9d0] rounded-lg px-2 py-1 outline-none" />
+        ) : (
+          <div className="flex items-center gap-2 flex-wrap">
+            <span onClick={() => !item.done && setMyListEditId(item.id)} className={`text-sm break-words ${item.done ? 'line-through text-[#b8958a]' : 'text-[#3d2c2c] cursor-text'}`}>{item.title}</span>
+            {item.source === 'river' && <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-[#eef2ff] text-[#4f46e5] shrink-0">from email</span>}
+            {item.due_date && !item.done && dueTag(item.due_date)}
+          </div>
+        )}
+        {item.notes && !item.done && <div className="text-xs text-[#b8958a] mt-0.5 break-words">{item.notes}</div>}
+        {myListDateId === item.id && (
+          <div className="flex items-center gap-2 mt-1">
+            <input type="date" defaultValue={item.due_date || ''} onChange={e => updateMyItem(item.id, { due_date: e.target.value || null })}
+              className="text-xs border border-[#f0d9d0] rounded-lg px-2 py-1 bg-white text-[#3d2c2c]" />
+            {item.due_date && <button onClick={() => { updateMyItem(item.id, { due_date: null }); setMyListDateId(null) }} className="text-xs text-[#b8958a] hover:text-[#3d2c2c]">No deadline</button>}
+            <button onClick={() => setMyListDateId(null)} className="text-xs text-[#e8917a]">Done</button>
+          </div>
+        )}
+      </div>
+      {!item.done && (
+        <button onClick={() => setMyListDateId(myListDateId === item.id ? null : item.id)} title="Add a real deadline"
+          className="text-xs text-[#c9aea5] hover:text-[#3d2c2c] shrink-0 pt-0.5">📅</button>
+      )}
+      <button onClick={() => deleteMyItem(item)} title="Delete" className="text-sm text-[#d8c2ba] hover:text-[#b42318] shrink-0 md:opacity-0 md:group-hover:opacity-100 transition-opacity">×</button>
+    </div>
+  )
+  const renderHomeView = () => (
+    <div className="bg-[#fffdf9] rounded-3xl p-5 border border-[#f0d9d0]">
+      <div className="flex items-baseline justify-between mb-3">
+        <div>
+          <div className="text-xs uppercase tracking-[0.28em] text-[#b8958a]">My List</div>
+          <p className="text-xs text-[#b8958a] mt-1">Drag or use the arrows to put what matters most at the top.</p>
+        </div>
+        <span className="text-xs text-[#b8958a] shrink-0">{myOpen.length} to do</span>
+      </div>
+      <div className="flex gap-2 mb-3">
+        <input value={myListNew} onChange={e => setMyListNew(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') addMyItem() }}
+          placeholder="Add a to-do" className="flex-1 min-w-0 text-sm border border-[#f0d9d0] rounded-xl px-3 py-2 bg-white text-[#3d2c2c] outline-none focus:border-[#e8917a]" />
+        <button onClick={addMyItem} className="px-4 py-2 rounded-xl bg-[#e8917a] text-white text-sm font-medium hover:bg-[#d4745d] transition-colors">Add</button>
+      </div>
+      <div className="space-y-0.5">
+        {myOpen.length === 0 && <p className="text-sm text-[#b8958a] italic px-2 py-3">All clear.</p>}
+        {myOpen.map((item, idx) => renderMyRow(item, idx))}
+      </div>
+      {myDone.length > 0 && (
+        <div className="mt-3 pt-3 border-t border-[#f5e6e0]">
+          <button onClick={() => setMyListShowDone(v => !v)} className="text-xs text-[#b8958a] hover:text-[#3d2c2c]">
+            {myListShowDone ? '▾' : '▸'} Done ({myDone.length})
+          </button>
+          {myListShowDone && <div className="mt-1 space-y-0.5">{myDone.map((item, idx) => renderMyRow(item, idx))}</div>}
+        </div>
+      )}
+    </div>
+  )
   // Main navigation (redesign step 1). Home shows Life Admin and Ideas shows Parking Lot until their new pages are built.
   const MAIN_NAV: { id: string; label: string; icon: string; tab: string }[] = [
-    { id: 'home',  label: 'Home',  icon: '⌂', tab: 'life-admin' },
+    { id: 'home',  label: 'Home',  icon: '⌂', tab: 'home' },
     { id: 'ideas', label: 'Ideas', icon: '◆', tab: 'parking-lot' },
     { id: 'money', label: 'Money', icon: '💰', tab: 'financial' },
     { id: 'more',  label: 'More',  icon: '☰', tab: 'more' },
   ]
-  const activeMainNav = activeTab === 'life-admin' ? 'home' : activeTab === 'parking-lot' ? 'ideas' : activeTab === 'financial' ? 'money' : 'more'
+  const activeMainNav = activeTab === 'home' ? 'home' : activeTab === 'parking-lot' ? 'ideas' : activeTab === 'financial' ? 'money' : 'more'
   const moreTabs = [...tabOrder.filter(id => TAB_META[id]), ...Object.keys(TAB_META).filter(id => !tabOrder.includes(id))]
   const renderMoreView = () => (
     <div className="bg-[#fffdf9] rounded-3xl p-5 border border-[#f0d9d0]">
@@ -8552,6 +8683,7 @@ export default function Home() {
         {activeTab === 'library' && renderLibraryView()}
         {activeTab === 'financial' && renderFinancialView()}
         {activeTab === 'more' && renderMoreView()}
+        {activeTab === 'home' && renderHomeView()}
       </div>
 
       {/* Mobile bottom tab bar */}
