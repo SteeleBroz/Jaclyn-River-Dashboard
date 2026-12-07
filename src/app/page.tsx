@@ -8950,6 +8950,7 @@ export default function Home() {
           <div className="mt-3 rounded-2xl border-l-4 pl-3 pr-1" style={{ borderLeftColor: '#1D4ED8', backgroundColor: '#E3EEFF66' }}>
             {coming.length === 0 ? <p className="text-sm text-[#b8958a] italic py-3">Nothing coming up yet.</p>
               : <div className="divide-y divide-[#f5e6e0]">{coming.map(i => renderRiverRow(i, (i.event_date || i.due_date) ? riverDayLabel((i.event_date || i.due_date) as string) : 'Soon'))}</div>}
+            {coming.length > 3 && <button onClick={() => setRiverView(null)} className="my-2 w-full text-xs py-2 rounded-xl bg-white border border-[#f0d9d0] text-[#7a5c5c] hover:text-[#3d2c2c]">▴ Close Coming up</button>}
           </div>
         )}
         {riverView === 'sorted' && (
@@ -8983,6 +8984,7 @@ export default function Home() {
             )}
             {pendingMoves > 0 && <p className="text-xs text-[#c2410c] mt-2">{pendingMoves === 1 ? '1 folder change' : `${pendingMoves} folder changes`} waiting for River.</p>}
             {pendingUnsubs > 0 && <p className="text-xs text-[#B42318] mt-1">{pendingUnsubs === 1 ? '1 unsubscribe' : `${pendingUnsubs} unsubscribes`} waiting for River. Tap 👎 again to undo before tonight.</p>}
+            <button onClick={() => setRiverView(null)} className="mt-3 w-full text-xs py-2 rounded-xl bg-white border border-[#f0d9d0] text-[#7a5c5c] hover:text-[#3d2c2c]">▴ Close Sorted</button>
           </div>
         )}
       </div>
