@@ -350,6 +350,7 @@ export default function Home() {
   const [ideaSnooze, setIdeaSnooze] = useState<Record<string, string>>({})
   const [iowLaterOpen, setIowLaterOpen] = useState(false)
   const [iowShowAll, setIowShowAll] = useState(false)
+  const [iowOpen, setIowOpen] = useState(false)
   type RiverItem = { id: string; subject: string; sender: string | null; summary: string | null; action: string | null; due_date: string | null; gmail_url: string | null; mailbox: string | null; received_at: string | null; done: boolean; created_at: string }
   const [riverItems, setRiverItems] = useState<RiverItem[]>([])
   const [riverLoaded, setRiverLoaded] = useState(false)
@@ -8531,6 +8532,26 @@ export default function Home() {
     if (myTop3.length >= 3 || myTop3.some(t => t.id === id)) return
     updateMyItem(id, { top_rank: myTop3.length + 1 })
   }
+  const setTop3Order = (ordered: MyListItem[]) => {
+    ordered.forEach((t, i) => { if (t.top_rank !== i + 1) updateMyItem(t.id, { top_rank: i + 1 }) })
+  }
+  const moveTop3 = (id: string, dir: -1 | 1) => {
+    const arr = [...myTop3]; const i = arr.findIndex(t => t.id === id); const j = i + dir
+    if (i < 0 || j < 0 || j >= arr.length) return
+    ;[arr[i], arr[j]] = [arr[j], arr[i]]; setTop3Order(arr)
+  }
+  const dropTop3 = (targetId: string) => {
+    if (!myDragId || myDragId === targetId) return
+    const arr = [...myTop3]; const from = arr.findIndex(t => t.id === myDragId); const to = arr.findIndex(t => t.id === targetId)
+    if (to < 0) return
+    if (from < 0) {
+      // dragged from My List onto a Top 3 row: take that spot if there's room
+      if (arr.length >= 3) return
+      const it = myList.find(m => m.id === myDragId); if (!it) return
+      arr.splice(to, 0, it); setTop3Order(arr); return
+    }
+    const [m] = arr.splice(from, 1); arr.splice(to, 0, m); setTop3Order(arr)
+  }
   const removeFromTop3 = async (id: string) => {
     const rest = myTop3.filter(t => t.id !== id)
     const minOrder = myOpen.length ? Math.min(...myOpen.map(i => i.sort_order)) - 1 : 0
@@ -8689,9 +8710,27 @@ export default function Home() {
             {myTop3.length === 0 && <p className="text-sm text-[#b8958a] italic">Pick up to 3 things for today.</p>}
             <div className="space-y-2">
               {myTop3.map((item, i) => (
-                <div key={item.id} className="group flex items-center gap-3">
+                <div key={item.id}
+                  draggable={myListEditId !== item.id}
+                  onDragStart={e => { e.stopPropagation(); setMyDragId(item.id) }}
+                  onDragOver={e => { e.preventDefault(); e.stopPropagation(); if (myDragId && myOverId !== item.id) setMyOverId(item.id) }}
+                  onDrop={e => { e.preventDefault(); e.stopPropagation(); dropTop3(item.id); setMyDragId(null); setMyOverId(null); setTop3Over(false) }}
+                  onDragEnd={() => { setMyDragId(null); setMyOverId(null) }}
+                  className={`group flex items-center gap-2 rounded-xl px-1 py-0.5 transition-colors ${myOverId === item.id && myDragId !== item.id ? 'bg-white ring-1 ring-[#e8917a]' : ''} ${myDragId === item.id ? 'opacity-40' : ''}`}>
+                  <div className="flex flex-col items-center shrink-0">
+                    <button onClick={() => moveTop3(item.id, -1)} disabled={i === 0} title="Move up" className="text-[10px] leading-none text-[#c9aea5] hover:text-[#3d2c2c] disabled:opacity-20">▲</button>
+                    <span className="text-[#d8c2ba] text-xs leading-none cursor-grab select-none hidden md:block">⋮⋮</span>
+                    <button onClick={() => moveTop3(item.id, 1)} disabled={i === myTop3.length - 1} title="Move down" className="text-[10px] leading-none text-[#c9aea5] hover:text-[#3d2c2c] disabled:opacity-20">▼</button>
+                  </div>
                   <span className="w-6 h-6 rounded-full bg-[#e8917a] text-white text-xs font-semibold flex items-center justify-center shrink-0">{i + 1}</span>
-                  <span className="flex-1 min-w-0 text-[15px] font-semibold text-[#3d2c2c] break-words">{item.title}</span>
+                  {myListEditId === item.id ? (
+                    <input autoFocus defaultValue={item.title}
+                      onBlur={e => { const v = e.target.value.trim(); setMyListEditId(null); if (v && v !== item.title) updateMyItem(item.id, { title: v }) }}
+                      onKeyDown={e => { if (e.key === 'Enter') e.currentTarget.blur(); if (e.key === 'Escape') setMyListEditId(null) }}
+                      className="flex-1 min-w-0 text-[15px] font-semibold text-[#3d2c2c] bg-white border border-[#f0d9d0] rounded-lg px-2 py-0.5 outline-none" />
+                  ) : (
+                    <span onClick={() => setMyListEditId(item.id)} title="Tap to edit" className="flex-1 min-w-0 text-[15px] font-semibold text-[#3d2c2c] break-words cursor-text">{item.title}</span>
+                  )}
                   <input type="checkbox" checked={false} onChange={() => toggleMyItem(item)} title="Done" className="w-4 h-4 accent-[#e8917a] shrink-0 cursor-pointer" />
                   <button onClick={() => removeFromTop3(item.id)} title="Back to my list" className="text-sm text-[#c9aea5] hover:text-[#3d2c2c] shrink-0">×</button>
                 </div>
@@ -8890,10 +8929,14 @@ export default function Home() {
         ) : (
           <>
             <div className="text-[15px] font-semibold text-[#3d2c2c] break-words">{pick.card.title}</div>
-            {pick.card.notes && <div className="text-sm text-[#7a5c5c] mt-1.5 break-words whitespace-pre-wrap">{pick.card.notes}</div>}
-            {steps.length > 0 && (
-              <div className="mt-3">
-                <div className="text-xs text-[#b8958a] mb-1.5">What's involved, {steps.filter(s => !s.completed).length} of {steps.length} steps left</div>
+            {(pick.card.notes || steps.length > 0) && (
+              <button onClick={() => setIowOpen(v => !v)} className="mt-1.5 text-xs text-[#b8958a] hover:text-[#3d2c2c]">
+                {iowOpen ? '▾' : '▸'} What's involved{steps.length ? `, ${steps.filter(s => !s.completed).length} of ${steps.length} steps left` : ''}
+              </button>
+            )}
+            {iowOpen && pick.card.notes && <div className="text-sm text-[#7a5c5c] mt-1.5 break-words whitespace-pre-wrap">{pick.card.notes}</div>}
+            {iowOpen && steps.length > 0 && (
+              <div className="mt-2">
                 <div className="space-y-1.5">
                   {(iowShowAll ? steps : steps.slice(0, 5)).map(st => (
                     <label key={st.id} className="flex items-start gap-2 cursor-pointer">
@@ -8910,7 +8953,7 @@ export default function Home() {
               </div>
             )}
             {!pick.card.notes && steps.length === 0 && <div className="text-sm text-[#b8958a] mt-1.5 italic">No notes or steps yet.</div>}
-            <button onClick={() => { setActiveTab('ideas'); setIdeasOpenCat(pick.cat) }} className="mt-2 text-xs text-[#b8958a] hover:text-[#e8917a]">Open on Life page →</button>
+            {iowOpen && <button onClick={() => { setActiveTab('ideas'); setIdeasOpenCat(pick.cat) }} className="mt-2 block text-xs text-[#b8958a] hover:text-[#e8917a]">Open on Life page →</button>}
             <div className="flex flex-wrap gap-2 mt-3">
               <button onClick={() => ideaToMyList(pick.card.key, pick.card.title, pick.ref)} title="Add this to My List" className="px-4 py-1.5 rounded-xl bg-[#e8917a] text-white text-sm font-medium hover:bg-[#d4745d]">Do it</button>
               <button onClick={() => setIowLaterOpen(v => !v)} className="px-4 py-1.5 rounded-xl bg-white border border-[#f0d9d0] text-sm text-[#7a5c5c] hover:text-[#3d2c2c]">Later</button>
