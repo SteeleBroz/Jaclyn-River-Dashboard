@@ -8917,7 +8917,7 @@ export default function Home() {
                         <button onClick={() => moveIdeaCard(open.key, card.key, 1)} disabled={cardIdx === cards.length - 1} title="Move down" className="text-[10px] leading-none text-[#b8958a] hover:text-[#3d2c2c] disabled:opacity-20">▼</button>
                       </div>
                       <div className="flex-1 min-w-0 text-sm font-semibold text-[#3d2c2c] break-words">{card.title}</div>
-                      {ideasAdded.includes(card.key)
+                      {openItems.length > 0 ? null : ideasAdded.includes(card.key)
                         ? <span className="text-[11px] text-[#15803D] shrink-0">✓ on My List</span>
                         : <button onClick={() => ideaToMyList(card.key, card.title, `${card.tab}:${card.id}`)} className="text-[11px] px-2 py-0.5 rounded-full bg-white text-[#7a5c5c] hover:text-[#3d2c2c] shrink-0 border border-[#f0d9d0]">→ My List</button>}
                     </div>
@@ -8925,8 +8925,14 @@ export default function Home() {
                     {openItems.length > 0 && (
                       <div className="mt-2 space-y-1">
                         {openItems.map((it, itIdx) => (
-                          <div key={it.id} className="group flex items-start gap-2">
-                            <div className="flex flex-col shrink-0 md:opacity-0 md:group-hover:opacity-100">
+                          <div key={it.id} className={`group flex items-start gap-2 rounded-md ${dragOverItemId === it.id && draggingItemId !== it.id ? 'bg-white ring-1 ring-[#e8917a]' : ''} ${draggingItemId === it.id ? 'opacity-40' : ''}`}
+                            draggable
+                            onDragStart={e => { e.stopPropagation(); setDraggingItemId(it.id) }}
+                            onDragOver={e => { e.preventDefault(); e.stopPropagation(); if (draggingItemId && dragOverItemId !== it.id) setDragOverItemId(it.id) }}
+                            onDrop={e => { e.preventDefault(); e.stopPropagation(); reorderCardItemsByDrag(items, it.id); setDraggingItemId(null); setDragOverItemId(null) }}
+                            onDragEnd={() => { setDraggingItemId(null); setDragOverItemId(null) }}>
+                            <span className="hidden md:block text-[#d8c2ba] text-[10px] leading-4 cursor-grab select-none shrink-0">⋮⋮</span>
+                            <div className="flex flex-col shrink-0 md:hidden">
                               <button onClick={() => moveIdeaStep(card, it.id, -1)} disabled={itIdx === 0} className="text-[8px] leading-none text-[#b8958a] hover:text-[#3d2c2c] disabled:opacity-20">▲</button>
                               <button onClick={() => moveIdeaStep(card, it.id, 1)} disabled={itIdx === openItems.length - 1} className="text-[8px] leading-none text-[#b8958a] hover:text-[#3d2c2c] disabled:opacity-20">▼</button>
                             </div>
@@ -8934,7 +8940,7 @@ export default function Home() {
                             <span className="flex-1 min-w-0 text-xs text-[#3d2c2c] break-words">{it.label}</span>
                             {ideasAdded.includes(`item-${it.id}`)
                               ? <span className="text-[10px] text-[#15803D] shrink-0">✓</span>
-                              : <button onClick={() => ideaToMyList(`item-${it.id}`, it.label, `card_item:${it.id}`)} title="Move this step to My List" className="text-[10px] text-[#b8958a] hover:text-[#3d2c2c] shrink-0 md:opacity-0 md:group-hover:opacity-100">→ My List</button>}
+                              : <button onClick={() => ideaToMyList(`item-${it.id}`, it.label, `card_item:${it.id}`)} title="Add this step to My List" className="text-[10px] px-1.5 py-0.5 rounded-full bg-white border border-[#f0d9d0] text-[#7a5c5c] hover:text-[#3d2c2c] shrink-0">→ My List</button>}
                           </div>
                         ))}
                       </div>
