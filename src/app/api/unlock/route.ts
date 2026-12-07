@@ -4,8 +4,8 @@ import { LOCK_COOKIE, lockToken } from '@/lib/lock'
 export async function POST(req: NextRequest) {
   const form = await req.formData()
   const given = String(form.get('passcode') || '').trim()
-  const passcode = process.env.DASHBOARD_PASSCODE || ''
-  const secret = process.env.DASHBOARD_LOCK_SECRET || ''
+  const passcode = (process.env.DASHBOARD_PASSCODE || '').trim()
+  const secret = (process.env.DASHBOARD_LOCK_SECRET || '').trim()
   const base = new URL(req.url)
   if (!passcode || !secret || given.toLowerCase() !== passcode.toLowerCase()) {
     await new Promise(r => setTimeout(r, 800))

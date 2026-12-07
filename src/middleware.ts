@@ -7,8 +7,8 @@ const OPEN = ['/unlock', '/api/unlock', '/api/tasks/instagram-engagement/cron', 
 export async function middleware(req: NextRequest) {
   const { pathname } = req.nextUrl
   if (OPEN.some(p => pathname === p || pathname.startsWith(p + '/'))) return NextResponse.next()
-  const passcode = process.env.DASHBOARD_PASSCODE
-  const secret = process.env.DASHBOARD_LOCK_SECRET
+  const passcode = process.env.DASHBOARD_PASSCODE?.trim()
+  const secret = process.env.DASHBOARD_LOCK_SECRET?.trim()
   if (!passcode || !secret) return NextResponse.next()
   const cookie = req.cookies.get(LOCK_COOKIE)?.value
   if (cookie && cookie === await lockToken(passcode, secret)) return NextResponse.next()
