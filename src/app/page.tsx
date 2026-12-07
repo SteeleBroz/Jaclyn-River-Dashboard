@@ -335,7 +335,7 @@ export default function Home() {
   const DEFAULT_ABUNDANCE_SOURCES = ['Work/Paycheck', 'Business (SteeleBroz)', 'Gift', 'Freebie', 'Tips', 'Winnings', 'Refund/Cashback', 'Other']
   const [abundance, setAbundance] = useState<AbundanceEntry[]>([])
   // My List (redesign step 2)
-  type MyListItem = { id: string; title: string; notes: string | null; due_date: string | null; done: boolean; done_at: string | null; sort_order: number; source: string; source_ref: string | null; created_at: string; updated_at: string }
+  type MyListItem = { id: string; title: string; notes: string | null; due_date: string | null; done: boolean; done_at: string | null; sort_order: number; source: string; source_ref: string | null; top_rank: number | null; created_at: string; updated_at: string }
   const [myList, setMyList] = useState<MyListItem[]>([])
   const [myListNew, setMyListNew] = useState('')
   const [myListEditId, setMyListEditId] = useState<string | null>(null)
@@ -343,6 +343,8 @@ export default function Home() {
   const [myListShowDone, setMyListShowDone] = useState(false)
   const [myDragId, setMyDragId] = useState<string | null>(null)
   const [myOverId, setMyOverId] = useState<string | null>(null)
+  const [myListShowAll, setMyListShowAll] = useState(false)
+  const [top3Over, setTop3Over] = useState(false)
   const [abundanceSources, setAbundanceSources] = useState<string[]>(DEFAULT_ABUNDANCE_SOURCES)
   const [abKind, setAbKind] = useState<'cash' | 'item'>('cash')
   const [abAmount, setAbAmount] = useState('')
@@ -8493,7 +8495,18 @@ export default function Home() {
   }
 
   // ---------- My List (Home) ----------
-  const myOpen = myList.filter(i => !i.done).sort((a, b) => a.sort_order - b.sort_order)
+  const myOpen = myList.filter(i => !i.done && !i.top_rank).sort((a, b) => a.sort_order - b.sort_order)
+  const myTop3 = myList.filter(i => !i.done && i.top_rank).sort((a, b) => (a.top_rank || 0) - (b.top_rank || 0))
+  const addToTop3 = (id: string) => {
+    if (myTop3.length >= 3 || myTop3.some(t => t.id === id)) return
+    updateMyItem(id, { top_rank: myTop3.length + 1 })
+  }
+  const removeFromTop3 = async (id: string) => {
+    const rest = myTop3.filter(t => t.id !== id)
+    const minOrder = myOpen.length ? Math.min(...myOpen.map(i => i.sort_order)) - 1 : 0
+    await updateMyItem(id, { top_rank: null, sort_order: minOrder })
+    rest.forEach((t, i) => { if (t.top_rank !== i + 1) updateMyItem(t.id, { top_rank: i + 1 }) })
+  }
   const myDone = myList.filter(i => i.done).sort((a, b) => (b.done_at || '').localeCompare(a.done_at || ''))
   const saveMyOrder = async (ordered: MyListItem[]) => {
     const withOrder = ordered.map((i, idx) => ({ ...i, sort_order: idx }))
@@ -8523,7 +8536,11 @@ export default function Home() {
     setMyList(prev => prev.map(i => i.id === id ? { ...i, ...patch } : i))
     await supabase.from('my_list').update({ ...patch, updated_at: new Date().toISOString() }).eq('id', id)
   }
-  const toggleMyItem = (item: MyListItem) => updateMyItem(item.id, item.done ? { done: false, done_at: null } : { done: true, done_at: new Date().toISOString() })
+  const toggleMyItem = (item: MyListItem) => {
+    if (item.done) { updateMyItem(item.id, { done: false, done_at: null }); return }
+    updateMyItem(item.id, { done: true, done_at: new Date().toISOString(), top_rank: null })
+    if (item.top_rank) myTop3.filter(t => t.id !== item.id).forEach((t, i) => { if (t.top_rank !== i + 1) updateMyItem(t.id, { top_rank: i + 1 }) })
+  }
   const deleteMyItem = async (item: MyListItem) => {
     if (!confirm(`Delete "${item.title}"?`)) return
     setMyList(prev => prev.filter(i => i.id !== item.id))
@@ -8575,6 +8592,10 @@ export default function Home() {
           </div>
         )}
       </div>
+      {!item.done && myTop3.length < 3 && (
+        <button onClick={() => addToTop3(item.id)} title="Add to today's top 3"
+          className="text-xs text-[#c9aea5] hover:text-[#e8917a] shrink-0 pt-0.5">☆</button>
+      )}
       {!item.done && (
         <button onClick={() => setMyListDateId(myListDateId === item.id ? null : item.id)} title="Add a real deadline"
           className="text-xs text-[#c9aea5] hover:text-[#3d2c2c] shrink-0 pt-0.5">📅</button>
@@ -8582,34 +8603,126 @@ export default function Home() {
       <button onClick={() => deleteMyItem(item)} title="Delete" className="text-sm text-[#d8c2ba] hover:text-[#b42318] shrink-0 md:opacity-0 md:group-hover:opacity-100 transition-opacity">×</button>
     </div>
   )
-  const renderHomeView = () => (
-    <div className="bg-[#fffdf9] rounded-3xl p-5 border border-[#f0d9d0]">
-      <div className="flex items-baseline justify-between mb-3">
-        <div>
-          <div className="text-xs uppercase tracking-[0.28em] text-[#b8958a]">My List</div>
-          <p className="text-xs text-[#b8958a] mt-1">Drag or use the arrows to put what matters most at the top.</p>
+  const HOME_COLORS: Record<string, { main: string; tint: string; label: string }> = {
+    STRYKER:  { main: '#15803D', tint: '#DFF5E6', label: 'Stryker' },
+    MAVERICK: { main: '#7E22CE', tint: '#F0E6FF', label: 'Maverick' },
+    CANNON:   { main: '#BE123C', tint: '#FDE4EA', label: 'Cannon' },
+    MISSILE:  { main: '#1D4ED8', tint: '#E3EEFF', label: 'Missile' },
+    FAMILY:   { main: '#0F766E', tint: '#DDF3F0', label: 'Family' },
+  }
+  const homeColor = (folder: string) => HOME_COLORS[(folder || '').toUpperCase()] || HOME_COLORS.FAMILY
+  const homeWeekDays = (() => {
+    const days: { key: string; label: string }[] = []
+    for (let i = 0; i < 7; i++) {
+      const d = new Date(); d.setDate(d.getDate() + i)
+      const key = d.toLocaleDateString('en-CA', { timeZone: 'America/New_York' })
+      const label = i === 0 ? 'Today' : d.toLocaleDateString('en-US', { weekday: 'short', day: 'numeric', timeZone: 'America/New_York' })
+      days.push({ key, label })
+    }
+    return days
+  })()
+  const homeEventTime = (t?: string) => (!t || t === '12:00' || t === '06:00' || t === '00:00') ? '' : formatEventTime(t)
+  const renderHomeView = () => {
+    const visibleOpen = myListShowAll ? myOpen : myOpen.slice(0, 6)
+    const todayLabel = new Date().toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric', timeZone: 'America/New_York' })
+    return (
+    <div className="space-y-4">
+      <div className="md:hidden bg-[#fffdf9] rounded-3xl px-5 py-4 border border-[#f0d9d0]">
+        <div className="text-base font-semibold text-[#3d2c2c] tracking-wide">STEELE LIFE</div>
+        <div className="text-xs text-[#b8958a] mt-0.5">{todayLabel}</div>
+      </div>
+      <div className="grid gap-4 md:grid-cols-2 items-start">
+        <div className="space-y-4">
+          {/* Today's top 3 */}
+          <div
+            onDragOver={e => { if (myDragId) { e.preventDefault(); setTop3Over(true) } }}
+            onDragLeave={() => setTop3Over(false)}
+            onDrop={e => { e.preventDefault(); if (myDragId) addToTop3(myDragId); setMyDragId(null); setMyOverId(null); setTop3Over(false) }}
+            className={`rounded-3xl p-5 border-2 transition-colors ${top3Over ? 'bg-[#fbe3da] border-[#e8917a]' : 'bg-[#fdf0ec] border-[#eab3a3]'}`}>
+            <div className="flex items-baseline justify-between mb-3">
+              <div className="text-xs uppercase tracking-[0.2em] font-semibold text-[#7a5c5c]">Today's top 3</div>
+              <span className="text-xs text-[#b8958a]">{myTop3.length < 3 ? 'drag from your list, or tap ☆' : ''}</span>
+            </div>
+            {myTop3.length === 0 && <p className="text-sm text-[#b8958a] italic">Pick up to 3 things for today.</p>}
+            <div className="space-y-2">
+              {myTop3.map((item, i) => (
+                <div key={item.id} className="group flex items-center gap-3">
+                  <span className="w-6 h-6 rounded-full bg-[#e8917a] text-white text-xs font-semibold flex items-center justify-center shrink-0">{i + 1}</span>
+                  <span className="flex-1 min-w-0 text-[15px] font-semibold text-[#3d2c2c] break-words">{item.title}</span>
+                  <input type="checkbox" checked={false} onChange={() => toggleMyItem(item)} title="Done" className="w-4 h-4 accent-[#e8917a] shrink-0 cursor-pointer" />
+                  <button onClick={() => removeFromTop3(item.id)} title="Back to my list" className="text-sm text-[#c9aea5] hover:text-[#3d2c2c] shrink-0">×</button>
+                </div>
+              ))}
+            </div>
+          </div>
+          {/* My List */}
+          <div className="bg-[#fffdf9] rounded-3xl p-5 border border-[#f0d9d0]">
+            <div className="flex items-baseline justify-between mb-3">
+              <div className="text-xs uppercase tracking-[0.2em] font-semibold text-[#7a5c5c]">My list</div>
+              <span className="text-xs text-[#b8958a] shrink-0">{myOpen.length} to do</span>
+            </div>
+            <div className="flex gap-2 mb-3">
+              <input value={myListNew} onChange={e => setMyListNew(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') addMyItem() }}
+                placeholder="+ Add a to-do" className="flex-1 min-w-0 text-sm border border-[#f0d9d0] rounded-xl px-3 py-2 bg-white text-[#3d2c2c] outline-none focus:border-[#e8917a]" />
+              {myListNew.trim() && <button onClick={addMyItem} className="px-4 py-2 rounded-xl bg-[#e8917a] text-white text-sm font-medium hover:bg-[#d4745d] transition-colors">Add</button>}
+            </div>
+            <div className="space-y-0.5 divide-y divide-[#f8ece7]">
+              {myOpen.length === 0 && <p className="text-sm text-[#b8958a] italic px-2 py-3">All clear.</p>}
+              {visibleOpen.map(item => renderMyRow(item, myOpen.indexOf(item)))}
+            </div>
+            {myOpen.length > 6 && (
+              <button onClick={() => setMyListShowAll(v => !v)} className="mt-2 px-2 text-sm text-[#b8958a] hover:text-[#3d2c2c]">
+                {myListShowAll ? 'Show less' : `Show ${myOpen.length - 6} more`}
+              </button>
+            )}
+            {myDone.length > 0 && (
+              <div className="mt-3 pt-3 border-t border-[#f5e6e0]">
+                <button onClick={() => setMyListShowDone(v => !v)} className="text-xs text-[#b8958a] hover:text-[#3d2c2c]">
+                  {myListShowDone ? '▾' : '▸'} Done ({myDone.length})
+                </button>
+                {myListShowDone && <div className="mt-1 space-y-0.5">{myDone.map((item, idx) => renderMyRow(item, idx))}</div>}
+              </div>
+            )}
+          </div>
         </div>
-        <span className="text-xs text-[#b8958a] shrink-0">{myOpen.length} to do</span>
-      </div>
-      <div className="flex gap-2 mb-3">
-        <input value={myListNew} onChange={e => setMyListNew(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') addMyItem() }}
-          placeholder="Add a to-do" className="flex-1 min-w-0 text-sm border border-[#f0d9d0] rounded-xl px-3 py-2 bg-white text-[#3d2c2c] outline-none focus:border-[#e8917a]" />
-        <button onClick={addMyItem} className="px-4 py-2 rounded-xl bg-[#e8917a] text-white text-sm font-medium hover:bg-[#d4745d] transition-colors">Add</button>
-      </div>
-      <div className="space-y-0.5">
-        {myOpen.length === 0 && <p className="text-sm text-[#b8958a] italic px-2 py-3">All clear.</p>}
-        {myOpen.map((item, idx) => renderMyRow(item, idx))}
-      </div>
-      {myDone.length > 0 && (
-        <div className="mt-3 pt-3 border-t border-[#f5e6e0]">
-          <button onClick={() => setMyListShowDone(v => !v)} className="text-xs text-[#b8958a] hover:text-[#3d2c2c]">
-            {myListShowDone ? '▾' : '▸'} Done ({myDone.length})
-          </button>
-          {myListShowDone && <div className="mt-1 space-y-0.5">{myDone.map((item, idx) => renderMyRow(item, idx))}</div>}
+        {/* This week */}
+        <div className="bg-[#fffdf9] rounded-3xl p-5 border border-[#f0d9d0]">
+          <div className="flex items-baseline justify-between mb-2">
+            <div className="text-xs uppercase tracking-[0.2em] font-semibold text-[#7a5c5c]">This week</div>
+            <span className="text-xs text-[#b8958a]">calendar</span>
+          </div>
+          <div className="divide-y divide-[#f5e6e0]">
+            {homeWeekDays.map(day => {
+              const dayEvents = events.filter(ev => ev.date === day.key).sort((a, b) => (a.time || '').localeCompare(b.time || ''))
+              return (
+                <div key={day.key} className="flex items-start gap-3 py-2.5">
+                  <div className="w-16 shrink-0 text-sm font-semibold text-[#3d2c2c] pt-0.5">{day.label}</div>
+                  <div className="flex-1 flex flex-wrap gap-1.5 min-w-0">
+                    {dayEvents.length === 0 && <span className="text-xs text-[#d8c2ba] pt-1">nothing planned</span>}
+                    {dayEvents.map(ev => {
+                      const c = homeColor(ev.folder)
+                      const t = homeEventTime(ev.time)
+                      return (
+                        <span key={ev.id} className="text-xs px-2.5 py-1 rounded-lg font-medium break-words" style={{ backgroundColor: c.tint, color: c.main }}>
+                          {ev.title}{t ? ` ${t}` : ''}
+                        </span>
+                      )
+                    })}
+                  </div>
+                </div>
+              )
+            })}
+          </div>
+          <div className="flex flex-wrap gap-1.5 mt-3">
+            {['STRYKER', 'MAVERICK', 'CANNON', 'MISSILE', 'FAMILY'].map(k => (
+              <span key={k} className="text-[11px] px-2.5 py-0.5 rounded-lg font-medium" style={{ backgroundColor: HOME_COLORS[k].tint, color: HOME_COLORS[k].main }}>{HOME_COLORS[k].label}</span>
+            ))}
+          </div>
         </div>
-      )}
+      </div>
     </div>
-  )
+    )
+  }
   // Main navigation (redesign step 1). Home shows Life Admin and Ideas shows Parking Lot until their new pages are built.
   const MAIN_NAV: { id: string; label: string; icon: string; tab: string }[] = [
     { id: 'home',  label: 'Home',  icon: '⌂', tab: 'home' },
@@ -8654,6 +8767,10 @@ export default function Home() {
       {/* Desktop top nav — hidden on mobile */}
       <div className="hidden md:block bg-[#fffdf9] rounded-3xl p-4 mb-4 border border-[#f0d9d0]">
         <div className="flex flex-wrap gap-2 items-center">
+          <div className="mr-4 pl-1">
+            <div className="text-base font-semibold text-[#3d2c2c] tracking-wide leading-tight">STEELE LIFE</div>
+            <div className="text-xs text-[#b8958a]">{new Date().toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric', timeZone: 'America/New_York' })}</div>
+          </div>
           {MAIN_NAV.map(n => (
             <button key={n.id} onClick={() => setActiveTab(n.tab as any)}
               className={`px-4 py-2 rounded-full text-sm font-medium transition-all ${activeMainNav === n.id ? 'bg-[#e8917a] text-white' : 'text-[#7a5c5c] hover:text-[#3d2c2c] hover:bg-[#fdf0ec]'}`}>
