@@ -347,6 +347,8 @@ export default function Home() {
   const [myWorkingOpen, setMyWorkingOpen] = useState(true)
   const [top3Over, setTop3Over] = useState(false)
   const [ideasOpenCat, setIdeasOpenCat] = useState<string | null>(null)
+  const [ideaSnooze, setIdeaSnooze] = useState<Record<string, string>>({})
+  const [iowLaterOpen, setIowLaterOpen] = useState(false)
   const [ideasNew, setIdeasNew] = useState('')
   const [ideasAdded, setIdeasAdded] = useState<string[]>([])
   const [ideasNewCard, setIdeasNewCard] = useState('')
@@ -801,6 +803,9 @@ export default function Home() {
     })
     supabase.from('my_list').select('*').order('sort_order').order('created_at').then(({ data }) => {
       if (data) setMyList(data as MyListItem[])
+    })
+    supabase.from('idea_snooze').select('ref, until').then(({ data }) => {
+      if (data) setIdeaSnooze(Object.fromEntries((data as { ref: string; until: string }[]).map(r => [r.ref, r.until])))
     })
   }, [])
 
@@ -8732,6 +8737,7 @@ export default function Home() {
             )}
           </div>
         </div>
+        <div className="space-y-4">
         {/* This week */}
         <div className="bg-[#fffdf9] rounded-3xl p-5 border border-[#f0d9d0]">
           <div className="flex items-baseline justify-between mb-2">
@@ -8766,8 +8772,69 @@ export default function Home() {
             ))}
           </div>
         </div>
+        {renderIdeaOfWeek()}
+        </div>
       </div>
     </div>
+    )
+  }
+
+  // ---------- Idea of the week ----------
+  const nyDateKey = (d: Date) => d.toLocaleDateString('en-CA', { timeZone: 'America/New_York' })
+  const IOW_CATS = ['new', 'life', 'business', 'boys', 'family', 'movies', 'vacations']
+  const ideaOfWeek = (() => {
+    const today = nyDateKey(new Date())
+    const pool = IOW_CATS.flatMap(cat => (ideaCardsByCat[cat] || []).map(card => ({ card, cat, ref: `${card.tab}:${card.id}` })))
+      .filter(x => !myList.some(i => i.source_ref === x.ref))
+      .filter(x => !(ideaSnooze[x.ref] && ideaSnooze[x.ref] > today))
+      .sort((a, b) => a.ref.localeCompare(b.ref))
+    if (!pool.length) return null
+    const week = Math.floor((Date.now() / 86400000 + 3) / 7)
+    return pool[(week * 7919) % pool.length]
+  })()
+  const snoozeIdea = async (ref: string, until: string, reason: string) => {
+    setIdeaSnooze(prev => ({ ...prev, [ref]: until }))
+    setIowLaterOpen(false)
+    const { error } = await supabase.from('idea_snooze').upsert({ ref, until, reason })
+    if (error) alert('Could not save, please try again.')
+  }
+  const nextMonday = () => {
+    const d = new Date(); const day = d.getDay(); d.setDate(d.getDate() + ((8 - day) % 7 || 7)); return nyDateKey(d)
+  }
+  const renderIdeaOfWeek = () => {
+    const pick = ideaOfWeek
+    const cat = pick ? IDEA_CATS.find(c => c.key === pick.cat) : null
+    const steps = pick ? ideaSteps(pick.card) : []
+    return (
+      <div className="bg-[#fffdf9] rounded-3xl p-5 border border-[#f0d9d0]">
+        <div className="flex items-baseline justify-between mb-3">
+          <div className="text-xs uppercase tracking-[0.2em] font-semibold text-[#7a5c5c]">Idea of the week</div>
+          {cat && <span className="text-[11px] px-2.5 py-0.5 rounded-lg font-medium" style={{ backgroundColor: cat.tint, color: cat.main }}>{cat.label}</span>}
+        </div>
+        {!pick || !cat ? (
+          <p className="text-sm text-[#b8958a] italic">No ideas waiting right now.</p>
+        ) : (
+          <>
+            <button onClick={() => { setActiveTab('ideas'); setIdeasOpenCat(pick.cat) }} className="text-left w-full">
+              <div className="text-[15px] font-semibold text-[#3d2c2c] break-words hover:text-[#e8917a]">{pick.card.title}</div>
+              {pick.card.notes && <div className="text-xs text-[#7a5c5c] mt-1 break-words line-clamp-2">{pick.card.notes}</div>}
+              {steps.length > 0 && <div className="text-xs text-[#b8958a] mt-1">{steps.filter(s => !s.completed).length} of {steps.length} steps open</div>}
+            </button>
+            <div className="flex flex-wrap gap-2 mt-3">
+              <button onClick={() => ideaToMyList(pick.card.key, pick.card.title, pick.ref)} className="px-4 py-1.5 rounded-xl bg-[#e8917a] text-white text-sm font-medium hover:bg-[#d4745d]">Do it</button>
+              <button onClick={() => setIowLaterOpen(v => !v)} className="px-4 py-1.5 rounded-xl bg-white border border-[#f0d9d0] text-sm text-[#7a5c5c] hover:text-[#3d2c2c]">Later</button>
+              <button onClick={() => snoozeIdea(pick.ref, nextMonday(), 'skip')} className="px-4 py-1.5 rounded-xl bg-white border border-[#f0d9d0] text-sm text-[#7a5c5c] hover:text-[#3d2c2c]">Skip</button>
+            </div>
+            {iowLaterOpen && (
+              <div className="flex items-center gap-2 mt-3">
+                <span className="text-xs text-[#7a5c5c]">Bring it back on</span>
+                <input type="date" min={nyDateKey(new Date())} onChange={e => { if (e.target.value) snoozeIdea(pick.ref, e.target.value, 'later') }}
+                  className="text-sm border border-[#f0d9d0] rounded-lg px-2 py-1 bg-white text-[#3d2c2c] outline-none" />
+              </div>
+            )}
+          </>
+        )}
+      </div>
     )
   }
 
