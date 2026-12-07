@@ -8813,7 +8813,7 @@ export default function Home() {
       <div className="bg-[#fffdf9] rounded-3xl p-5 border border-[#f0d9d0]">
         <div className="flex items-baseline justify-between mb-3">
           <div className="text-xs uppercase tracking-[0.2em] font-semibold text-[#7a5c5c]">From River</div>
-          <span className="text-xs text-[#b8958a]">{open.length ? `${open.length} email${open.length === 1 ? '' : 's'} need you` : ''}</span>
+          <span className="text-xs text-[#b8958a]">{open.length ? open.length === 1 ? '1 email needs you' : `${open.length} emails need you` : ''}</span>
         </div>
         {!riverLoaded ? <p className="text-sm text-[#b8958a] italic">Loading...</p>
           : open.length === 0 ? <p className="text-sm text-[#b8958a] italic">Nothing from River right now.</p>
