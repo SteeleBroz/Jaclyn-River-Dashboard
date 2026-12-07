@@ -349,6 +349,9 @@ export default function Home() {
   const [ideasOpenCat, setIdeasOpenCat] = useState<string | null>(null)
   const [ideasNew, setIdeasNew] = useState('')
   const [ideasAdded, setIdeasAdded] = useState<string[]>([])
+  const [ideasNewCard, setIdeasNewCard] = useState('')
+  const [ideasStepFor, setIdeasStepFor] = useState<string | null>(null)
+  const [ideasStepText, setIdeasStepText] = useState('')
   const [abundanceSources, setAbundanceSources] = useState<string[]>(DEFAULT_ABUNDANCE_SOURCES)
   const [abKind, setAbKind] = useState<'cash' | 'item'>('cash')
   const [abAmount, setAbAmount] = useState('')
@@ -8779,7 +8782,7 @@ export default function Home() {
     const boyRe = /STRYKER|MAVERICK|CANNON|MISSILE/i
     lifeAdminCards.forEach(c => {
       if (c.column_key !== 'life-improvement' && c.column_key !== 'ideas-business') return
-      const cat = c.column_key === 'ideas-business' ? 'business' : (boyRe.test(c.title) ? 'boys' : 'life')
+      const cat = (c.category === 'boys' || c.category === 'life') && c.column_key === 'life-improvement' ? c.category : c.column_key === 'ideas-business' ? 'business' : (boyRe.test(c.title) ? 'boys' : 'life')
       out[cat].push({ key: `la-${c.id}`, id: c.id, tab: 'life-admin', title: c.title, notes: c.notes, sort: c.sort_order })
     })
     parkingLotDBCards.forEach(c => {
@@ -8804,6 +8807,63 @@ export default function Home() {
     if (error || !data) { alert('Could not add, please try again.'); return }
     setMyList(prev => [...prev, data as MyListItem])
     setIdeasAdded(prev => [...prev, key])
+  }
+
+  const addIdeaCardInCat = async (cat: string) => {
+    const title = ideasNewCard.trim(); if (!title) return
+    setIdeasNewCard('')
+    const list = ideaCardsByCat[cat] || []
+    const sort = list.length ? Math.min(...list.map(c => c.sort)) - 1 : 0
+    if (cat === 'life' || cat === 'business' || cat === 'boys') {
+      const { data, error } = await supabase.from('life_admin_cards').insert({
+        title, notes: null, column_key: cat === 'business' ? 'ideas-business' : 'life-improvement', category: cat === 'business' ? null : cat,
+        sort_order: sort, completed: false, tab_source: 'life-admin'
+      }).select().single()
+      if (error || !data) { alert('Could not save, please try again.'); setIdeasNewCard(title); return }
+      setLifeAdminCards(prev => [...prev, data])
+    } else {
+      const bucket = cat === 'vacations' ? 'Vacations' : cat === 'medical' ? 'Medical' : cat === 'new' ? 'Unsorted' : 'Family Fun Ideas'
+      const { data, error } = await supabase.from('parking_lot_cards').insert({ title, description: null, bucket, tag: 'New Idea', sort_order: sort }).select().single()
+      if (error || !data) { alert('Could not save, please try again.'); setIdeasNewCard(title); return }
+      setParkingLotDBCards(prev => [data, ...prev])
+    }
+  }
+  const moveIdeaCard = async (cat: string, key: string, dir: -1 | 1) => {
+    const list = [...(ideaCardsByCat[cat] || [])]
+    const i = list.findIndex(c => c.key === key); const j = i + dir
+    if (i < 0 || j < 0 || j >= list.length) return
+    const sorts = list.map(c => c.sort).sort((a, b) => a - b)
+    const unique = new Set(sorts).size === sorts.length
+    ;[list[i], list[j]] = [list[j], list[i]]
+    const base = sorts[0]
+    const updates = list.map((c, idx) => ({ c, sort: unique ? sorts[idx] : base + idx }))
+    const la = updates.filter(u => u.c.tab === 'life-admin'), pl = updates.filter(u => u.c.tab === 'parking-lot')
+    setLifeAdminCards(prev => prev.map(x => { const u = la.find(u => u.c.id === x.id); return u ? { ...x, sort_order: u.sort } : x }))
+    setParkingLotDBCards(prev => prev.map(x => { const u = pl.find(u => u.c.id === x.id); return u ? { ...x, sort_order: u.sort } : x }))
+    await Promise.all([
+      ...la.map(u => supabase.from('life_admin_cards').update({ sort_order: u.sort }).eq('id', u.c.id)),
+      ...pl.map(u => supabase.from('parking_lot_cards').update({ sort_order: u.sort }).eq('id', u.c.id)),
+    ])
+  }
+  const addIdeaStep = async (card: IdeaCard) => {
+    const label = ideasStepText.trim(); if (!label) return
+    setIdeasStepText('')
+    const existing = cardItems.filter(i => i.card_id === card.id && i.card_tab === card.tab)
+    const { data, error } = await supabase.from('card_items').insert({ card_id: card.id, card_tab: card.tab, label, completed: false, sort_order: existing.length }).select().single()
+    if (error || !data) { alert('Could not save, please try again.'); setIdeasStepText(label); return }
+    setCardItems(prev => [...prev, data])
+  }
+  const moveIdeaStep = async (card: IdeaCard, itemId: string, dir: -1 | 1) => {
+    const open = cardItems.filter(i => i.card_id === card.id && i.card_tab === card.tab).sort((a, b) => a.sort_order - b.sort_order)
+    const i = open.findIndex(x => x.id === itemId); const j = i + dir
+    if (i < 0 || j < 0 || j >= open.length) return
+    // skip over done steps so arrows move between visible steps
+    let k = j; while (k >= 0 && k < open.length && open[k].completed) k += dir
+    if (k < 0 || k >= open.length) return
+    const arr = [...open]; const [m] = arr.splice(i, 1); arr.splice(k, 0, m)
+    const withOrder = arr.map((x, idx) => ({ ...x, sort_order: idx }))
+    setCardItems(prev => prev.map(x => withOrder.find(w => w.id === x.id) || x))
+    await Promise.all(withOrder.map(x => supabase.from('card_items').update({ sort_order: x.sort_order }).eq('id', x.id)))
   }
   const renderIdeasTab = () => {
     const open = IDEA_CATS.find(c => c.key === ideasOpenCat)
@@ -8838,15 +8898,24 @@ export default function Home() {
               <div className="text-xs uppercase tracking-[0.2em] font-semibold" style={{ color: open.main }}>{open.label}</div>
               <button onClick={() => setIdeasOpenCat(null)} className="text-sm text-[#b8958a] hover:text-[#3d2c2c]">×</button>
             </div>
+            <div className="flex gap-2 mb-3">
+              <input value={ideasNewCard} onChange={e => setIdeasNewCard(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') addIdeaCardInCat(open.key) }}
+                placeholder={`+ Add to ${open.label}`} className="flex-1 min-w-0 text-sm border border-[#f0d9d0] rounded-xl px-3 py-2 bg-white text-[#3d2c2c] outline-none focus:border-[#e8917a]" />
+              {ideasNewCard.trim() && <button onClick={() => addIdeaCardInCat(open.key)} className="px-4 py-2 rounded-xl bg-[#e8917a] text-white text-sm font-medium hover:bg-[#d4745d] transition-colors">Add</button>}
+            </div>
             {cards.length === 0 && <p className="text-sm text-[#b8958a] italic">Nothing here yet.</p>}
             <div className="grid gap-3 md:grid-cols-2">
-              {cards.map(card => {
+              {cards.map((card, cardIdx) => {
                 const items = cardItems.filter(i => i.card_id === card.id && i.card_tab === card.tab).sort((a, b) => a.sort_order - b.sort_order)
                 const openItems = items.filter(i => !i.completed)
                 const doneCount = items.length - openItems.length
                 return (
                   <div key={card.key} className="rounded-2xl p-4 border-l-4" style={{ backgroundColor: open.tint + '80', borderLeftColor: open.main }}>
                     <div className="flex items-start gap-2">
+                      <div className="flex flex-col shrink-0 -ml-1">
+                        <button onClick={() => moveIdeaCard(open.key, card.key, -1)} disabled={cardIdx === 0} title="Move up" className="text-[10px] leading-none text-[#b8958a] hover:text-[#3d2c2c] disabled:opacity-20">▲</button>
+                        <button onClick={() => moveIdeaCard(open.key, card.key, 1)} disabled={cardIdx === cards.length - 1} title="Move down" className="text-[10px] leading-none text-[#b8958a] hover:text-[#3d2c2c] disabled:opacity-20">▼</button>
+                      </div>
                       <div className="flex-1 min-w-0 text-sm font-semibold text-[#3d2c2c] break-words">{card.title}</div>
                       {ideasAdded.includes(card.key)
                         ? <span className="text-[11px] text-[#15803D] shrink-0">✓ on My List</span>
@@ -8855,8 +8924,12 @@ export default function Home() {
                     {card.notes && <div className="text-xs text-[#7a5c5c] mt-1 whitespace-pre-wrap break-words line-clamp-3">{card.notes}</div>}
                     {openItems.length > 0 && (
                       <div className="mt-2 space-y-1">
-                        {openItems.map(it => (
+                        {openItems.map((it, itIdx) => (
                           <div key={it.id} className="group flex items-start gap-2">
+                            <div className="flex flex-col shrink-0 md:opacity-0 md:group-hover:opacity-100">
+                              <button onClick={() => moveIdeaStep(card, it.id, -1)} disabled={itIdx === 0} className="text-[8px] leading-none text-[#b8958a] hover:text-[#3d2c2c] disabled:opacity-20">▲</button>
+                              <button onClick={() => moveIdeaStep(card, it.id, 1)} disabled={itIdx === openItems.length - 1} className="text-[8px] leading-none text-[#b8958a] hover:text-[#3d2c2c] disabled:opacity-20">▼</button>
+                            </div>
                             <input type="checkbox" checked={false} onChange={() => toggleCardItem(it)} className="mt-0.5 w-3.5 h-3.5 accent-[#e8917a] shrink-0 cursor-pointer" />
                             <span className="flex-1 min-w-0 text-xs text-[#3d2c2c] break-words">{it.label}</span>
                             {ideasAdded.includes(`item-${it.id}`)
@@ -8866,12 +8939,23 @@ export default function Home() {
                         ))}
                       </div>
                     )}
-                    {doneCount > 0 && <div className="text-[11px] text-[#b8958a] mt-2">{doneCount} step{doneCount === 1 ? '' : 's'} done</div>}
+                    {ideasStepFor === card.key ? (
+                      <div className="flex gap-2 mt-2">
+                        <input autoFocus value={ideasStepText} onChange={e => setIdeasStepText(e.target.value)}
+                          onKeyDown={e => { if (e.key === 'Enter') addIdeaStep(card); if (e.key === 'Escape') { setIdeasStepFor(null); setIdeasStepText('') } }}
+                          placeholder="New step" className="flex-1 min-w-0 text-xs border border-[#f0d9d0] rounded-lg px-2 py-1 bg-white text-[#3d2c2c] outline-none" />
+                        <button onClick={() => addIdeaStep(card)} className="text-xs px-2 py-1 rounded-lg bg-[#e8917a] text-white">Add</button>
+                        <button onClick={() => { setIdeasStepFor(null); setIdeasStepText('') }} className="text-xs text-[#b8958a]">Done</button>
+                      </div>
+                    ) : (
+                      <button onClick={() => { setIdeasStepFor(card.key); setIdeasStepText('') }} className="mt-2 text-[11px] text-[#b8958a] hover:text-[#3d2c2c]">+ step</button>
+                    )}
+                    {doneCount > 0 && <div className="text-[11px] text-[#b8958a] mt-1">{doneCount} step{doneCount === 1 ? '' : 's'} done</div>}
                   </div>
                 )
               })}
             </div>
-            <p className="text-xs text-[#b8958a] mt-3">To edit or add steps, open {open.key === 'life' || open.key === 'business' || open.key === 'boys' ? 'Life Admin' : 'Parking Lot'} under More.</p>
+            <p className="text-xs text-[#b8958a] mt-3">To rename or delete a card, open {open.key === 'life' || open.key === 'business' || open.key === 'boys' ? 'Life Admin' : 'Parking Lot'} under More.</p>
           </div>
         )}
       </div>
