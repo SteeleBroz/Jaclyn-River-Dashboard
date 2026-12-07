@@ -8925,7 +8925,7 @@ export default function Home() {
       </button>
     )
     return (
-      <div className="bg-[#fffdf9] rounded-3xl p-5 border border-[#f0d9d0]">
+      <div id="from-river" className="bg-[#fffdf9] rounded-3xl p-5 border border-[#f0d9d0] scroll-mt-4">
         <div className="flex items-baseline justify-between mb-2">
           <div className="text-xs uppercase tracking-[0.2em] font-semibold text-[#7a5c5c]">From River</div>
           <span className="text-xs text-[#b8958a]">{todos.length ? (todos.length === 1 ? '1 email needs you' : `${todos.length} emails need you`) : ''}</span>
@@ -8984,7 +8984,7 @@ export default function Home() {
             )}
             {pendingMoves > 0 && <p className="text-xs text-[#c2410c] mt-2">{pendingMoves === 1 ? '1 folder change' : `${pendingMoves} folder changes`} waiting for River.</p>}
             {pendingUnsubs > 0 && <p className="text-xs text-[#B42318] mt-1">{pendingUnsubs === 1 ? '1 unsubscribe' : `${pendingUnsubs} unsubscribes`} waiting for River. Tap 👎 again to undo before tonight.</p>}
-            <button onClick={() => setRiverView(null)} className="mt-3 w-full text-xs py-2 rounded-xl bg-white border border-[#f0d9d0] text-[#7a5c5c] hover:text-[#3d2c2c]">▴ Close Sorted</button>
+            <button onClick={() => { setRiverView(null); setTimeout(() => document.getElementById('from-river')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 0) }} className="mt-3 w-full text-xs py-2 rounded-xl bg-white border border-[#f0d9d0] text-[#7a5c5c] hover:text-[#3d2c2c]">▴ Close Sorted</button>
           </div>
         )}
       </div>
