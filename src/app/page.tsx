@@ -335,7 +335,7 @@ export default function Home() {
   const DEFAULT_ABUNDANCE_SOURCES = ['Work/Paycheck', 'Business (SteeleBroz)', 'Gift', 'Freebie', 'Tips', 'Winnings', 'Refund/Cashback', 'Other']
   const [abundance, setAbundance] = useState<AbundanceEntry[]>([])
   // My List (redesign step 2)
-  type MyListItem = { id: string; title: string; notes: string | null; due_date: string | null; done: boolean; done_at: string | null; sort_order: number; source: string; source_ref: string | null; top_rank: number | null; created_at: string; updated_at: string }
+  type MyListItem = { id: string; title: string; notes: string | null; due_date: string | null; done: boolean; done_at: string | null; sort_order: number; source: string; source_ref: string | null; top_rank: number | null; list_key: string; created_at: string; updated_at: string }
   const [myList, setMyList] = useState<MyListItem[]>([])
   const [myListNew, setMyListNew] = useState('')
   const [myListEditId, setMyListEditId] = useState<string | null>(null)
@@ -344,6 +344,7 @@ export default function Home() {
   const [myDragId, setMyDragId] = useState<string | null>(null)
   const [myOverId, setMyOverId] = useState<string | null>(null)
   const [myListShowAll, setMyListShowAll] = useState(false)
+  const [myWorkingOpen, setMyWorkingOpen] = useState(true)
   const [top3Over, setTop3Over] = useState(false)
   const [abundanceSources, setAbundanceSources] = useState<string[]>(DEFAULT_ABUNDANCE_SOURCES)
   const [abKind, setAbKind] = useState<'cash' | 'item'>('cash')
@@ -8495,7 +8496,9 @@ export default function Home() {
   }
 
   // ---------- My List (Home) ----------
-  const myOpen = myList.filter(i => !i.done && !i.top_rank).sort((a, b) => a.sort_order - b.sort_order)
+  const myListOf = (key: string) => myList.filter(i => !i.done && !i.top_rank && (i.list_key || 'todo') === key).sort((a, b) => a.sort_order - b.sort_order)
+  const myOpen = myListOf('todo')
+  const myWorking = myListOf('working')
   const myTop3 = myList.filter(i => !i.done && i.top_rank).sort((a, b) => (a.top_rank || 0) - (b.top_rank || 0))
   const addToTop3 = (id: string) => {
     if (myTop3.length >= 3 || myTop3.some(t => t.id === id)) return
@@ -8514,13 +8517,21 @@ export default function Home() {
     await Promise.all(withOrder.map(i => supabase.from('my_list').update({ sort_order: i.sort_order, updated_at: new Date().toISOString() }).eq('id', i.id)))
   }
   const moveMyItem = (id: string, dir: -1 | 1) => {
-    const arr = [...myOpen]; const i = arr.findIndex(x => x.id === id); const j = i + dir
+    const it = myList.find(x => x.id === id); const arr = [...myListOf(it?.list_key || 'todo')]; const i = arr.findIndex(x => x.id === id); const j = i + dir
     if (i < 0 || j < 0 || j >= arr.length) return
     ;[arr[i], arr[j]] = [arr[j], arr[i]]; saveMyOrder(arr)
   }
   const dropMyItem = (targetId: string) => {
     if (!myDragId || myDragId === targetId) return
-    const arr = [...myOpen]; const from = arr.findIndex(x => x.id === myDragId); const to = arr.findIndex(x => x.id === targetId)
+    const target = myList.find(x => x.id === targetId); const dragged = myList.find(x => x.id === myDragId)
+    if (!target || !dragged) return
+    const key = target.list_key || 'todo'
+    if ((dragged.list_key || 'todo') !== key) {
+      const arr = myListOf(key).filter(x => x.id !== dragged.id); const to = arr.findIndex(x => x.id === targetId)
+      arr.splice(to, 0, { ...dragged, list_key: key, top_rank: null })
+      updateMyItem(dragged.id, { list_key: key, top_rank: null }); saveMyOrder(arr); return
+    }
+    const arr = [...myListOf(key)]; const from = arr.findIndex(x => x.id === myDragId); const to = arr.findIndex(x => x.id === targetId)
     if (from < 0 || to < 0) return
     const [m] = arr.splice(from, 1); arr.splice(to, 0, m); saveMyOrder(arr)
   }
@@ -8528,7 +8539,7 @@ export default function Home() {
     const title = myListNew.trim(); if (!title) return
     setMyListNew('')
     const minOrder = myOpen.length ? Math.min(...myOpen.map(i => i.sort_order)) - 1 : 0
-    const { data, error } = await supabase.from('my_list').insert({ title, sort_order: minOrder, source: 'me' }).select().single()
+    const { data, error } = await supabase.from('my_list').insert({ title, sort_order: minOrder, source: 'me', list_key: 'todo' }).select().single()
     if (error || !data) { alert('Could not save, please try again.'); setMyListNew(title); return }
     setMyList(prev => [...prev, data as MyListItem])
   }
@@ -8565,7 +8576,7 @@ export default function Home() {
         <div className="flex flex-col items-center shrink-0 pt-0.5">
           <button onClick={() => moveMyItem(item.id, -1)} disabled={idx === 0} className="text-[10px] leading-none text-[#c9aea5] hover:text-[#3d2c2c] disabled:opacity-20">▲</button>
           <span className="text-[#d8c2ba] text-xs leading-none cursor-grab select-none hidden md:block">⋮⋮</span>
-          <button onClick={() => moveMyItem(item.id, 1)} disabled={idx === myOpen.length - 1} className="text-[10px] leading-none text-[#c9aea5] hover:text-[#3d2c2c] disabled:opacity-20">▼</button>
+          <button onClick={() => moveMyItem(item.id, 1)} disabled={idx === myListOf(item.list_key || 'todo').length - 1} className="text-[10px] leading-none text-[#c9aea5] hover:text-[#3d2c2c] disabled:opacity-20">▼</button>
         </div>
       )}
       <input type="checkbox" checked={item.done} onChange={() => toggleMyItem(item)} className="mt-1 w-4 h-4 accent-[#e8917a] shrink-0 cursor-pointer" />
@@ -8592,6 +8603,11 @@ export default function Home() {
           </div>
         )}
       </div>
+      {!item.done && (
+        <button onClick={() => { const key = (item.list_key || 'todo') === 'todo' ? 'working' : 'todo'; const others = myListOf(key); updateMyItem(item.id, { list_key: key, sort_order: others.length ? Math.max(...others.map(o => o.sort_order)) + 1 : 0 }) }}
+          title={(item.list_key || 'todo') === 'todo' ? 'Move to Working on' : 'Move to My list'}
+          className="text-[11px] text-[#c9aea5] hover:text-[#3d2c2c] shrink-0 pt-0.5">{(item.list_key || 'todo') === 'todo' ? '↓' : '↑'}</button>
+      )}
       {!item.done && myTop3.length < 3 && (
         <button onClick={() => addToTop3(item.id)} title="Add to today's top 3"
           className="text-xs text-[#c9aea5] hover:text-[#e8917a] shrink-0 pt-0.5">☆</button>
@@ -8681,6 +8697,21 @@ export default function Home() {
                   {myListShowDone ? '▾' : '▸'} Done ({myDone.length})
                 </button>
                 {myListShowDone && <div className="mt-1 space-y-0.5">{myDone.map((item, idx) => renderMyRow(item, idx))}</div>}
+              </div>
+            )}
+          </div>
+          {/* Working on */}
+          <div className="bg-[#fffdf9] rounded-3xl p-5 border border-[#f0d9d0]"
+            onDragOver={e => { if (myDragId && myWorking.length === 0) e.preventDefault() }}
+            onDrop={e => { e.preventDefault(); if (myDragId && myWorking.length === 0) { updateMyItem(myDragId, { list_key: 'working', top_rank: null, sort_order: 0 }) } setMyDragId(null); setMyOverId(null) }}>
+            <button onClick={() => setMyWorkingOpen(v => !v)} className="w-full flex items-baseline justify-between">
+              <span className="text-xs uppercase tracking-[0.2em] font-semibold text-[#7a5c5c]">{myWorkingOpen ? '▾' : '▸'} Working on</span>
+              <span className="text-xs text-[#b8958a] shrink-0">{myWorking.length} in progress</span>
+            </button>
+            {myWorkingOpen && (
+              <div className="mt-3 space-y-0.5 divide-y divide-[#f8ece7]">
+                {myWorking.length === 0 && <p className="text-sm text-[#b8958a] italic px-2 py-3">Nothing here yet. Tap ↓ on a to-do to move it here.</p>}
+                {myWorking.map((item, idx) => renderMyRow(item, idx))}
               </div>
             )}
           </div>
