@@ -485,6 +485,8 @@ export default function Home() {
     }
   }, [])
 
+  // Events saved without a time are stored at 12:00, treat that as "no time" so no fake time shows
+  const realEventTime = (t?: string) => (!t || t === '12:00') ? undefined : t
   const fetchData = useCallback(async (isRefresh = false) => {
     if (isRefresh) setSyncing(true)
     try {
@@ -538,7 +540,7 @@ export default function Home() {
         const mappedEvents = e.map(post => {          
           // Parse scheduled_for for start time
           const date = post.scheduled_for?.split('T')[0] || new Date().toISOString().split('T')[0]
-          const time = post.scheduled_for?.split('T')[1]?.substring(0, 5)
+          const time = realEventTime(post.scheduled_for?.split('T')[1]?.substring(0, 5))
           
           return {
             id: post.id,
@@ -1007,8 +1009,7 @@ export default function Home() {
     return date.toLocaleTimeString('en-US', {
       hour: 'numeric',
       minute: '2-digit', 
-      hour12: true,
-      timeZone: 'America/New_York'
+      hour12: true
     })
   }
 
@@ -1573,7 +1574,7 @@ export default function Home() {
     if (data) {
       // Parse scheduled_for for start time
       const mappedDate = data.scheduled_for?.split('T')[0] || date
-      const mappedTime = data.scheduled_for?.split('T')[1]?.substring(0, 5)
+      const mappedTime = realEventTime(data.scheduled_for?.split('T')[1]?.substring(0, 5))
       
       const mappedEvent = {
         id: data.id,
@@ -1907,7 +1908,7 @@ export default function Home() {
       if (data) {
         // Parse scheduled_for for start time
         const date = data.scheduled_for?.split('T')[0] || eventData.date
-        const time = data.scheduled_for?.split('T')[1]?.substring(0, 5)
+        const time = realEventTime(data.scheduled_for?.split('T')[1]?.substring(0, 5))
         
         const mappedEvent: CalendarEvent = {
           id: data.id,
@@ -2059,7 +2060,7 @@ export default function Home() {
         // Update local editing event state immediately
         if (updateResult.data) {
           const newDate = updateResult.data.scheduled_for.split('T')[0]
-          const newTime = updateResult.data.scheduled_for.split('T')[1]?.substring(0, 5)
+          const newTime = realEventTime(updateResult.data.scheduled_for.split('T')[1]?.substring(0, 5))
           
           setEditingEvent((prev) => prev ? {
             ...prev,
@@ -2112,7 +2113,7 @@ export default function Home() {
       // Update local editing event state immediately
       if (updateResult.data) {
         const newDate = updateResult.data.scheduled_for.split('T')[0]
-        const newTime = updateResult.data.scheduled_for.split('T')[1]?.substring(0, 5)
+        const newTime = realEventTime(updateResult.data.scheduled_for.split('T')[1]?.substring(0, 5))
         
         setEditingEvent((prev) => prev ? {
           ...prev,
@@ -2183,7 +2184,7 @@ export default function Home() {
       if (data) {
         // Parse scheduled_for for display
         const newDate = data.scheduled_for?.split('T')[0] || targetDate
-        const newTime = data.scheduled_for?.split('T')[1]?.substring(0, 5)
+        const newTime = realEventTime(data.scheduled_for?.split('T')[1]?.substring(0, 5))
         
         const newEvent: CalendarEvent = {
           id: data.id,
@@ -2820,6 +2821,10 @@ export default function Home() {
   }
 
   const getFolderColor = (folderName: string) => {
+    // Kids match the Sports Schedule app, Family (PERSONAL) is teal
+    const SPORTS_COLORS: Record<string, string> = { STRYKER: '#15803D', MAVERICK: '#7E22CE', CANNON: '#BE123C', MISSILE: '#1D4ED8', PERSONAL: '#0F766E', FAMILY: '#0F766E' }
+    const fixed = SPORTS_COLORS[(folderName || '').toUpperCase()]
+    if (fixed) return fixed
     const folder = folders.find(f => f.name === folderName)
     return folder?.color || '#6B7280' // Default gray
   }
@@ -8637,7 +8642,7 @@ export default function Home() {
     }
     return days
   })()
-  const homeEventTime = (t?: string) => (!t || t === '12:00' || t === '06:00' || t === '00:00') ? '' : formatEventTime(t)
+  const homeEventTime = (t?: string) => !t ? '' : formatEventTime(t)
   const renderHomeView = () => {
     const visibleOpen = myListShowAll ? myOpen : myOpen.slice(0, 6)
     const todayLabel = new Date().toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric', timeZone: 'America/New_York' })
