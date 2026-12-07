@@ -68,7 +68,7 @@ export default function Home() {
   const [tasks, setTasks] = useState<Task[]>([])
   const [events, setEvents] = useState<CalendarEvent[]>([])
   const [weeklyNotes, setWeeklyNotes] = useState<WeeklyNote[]>([])
-  const [activeTab, setActiveTab] = useState<'today' | 'week' | 'roadmap' | 'life-admin' | 'parking-lot' | 'calendar' | 'thumb-equity' | 'nutrition' | 'library' | 'financial' | 'more' | 'home'>('home')
+  const [activeTab, setActiveTab] = useState<'today' | 'week' | 'roadmap' | 'life-admin' | 'parking-lot' | 'calendar' | 'thumb-equity' | 'nutrition' | 'library' | 'financial' | 'more' | 'home' | 'ideas'>('home')
   const [currentMonth, setCurrentMonth] = useState(new Date())
   const [calendarView, setCalendarView] = useState<'month' | 'week' | 'day' | 'year'>('month')
   const [calendarDate, setCalendarDate] = useState(new Date())
@@ -346,6 +346,9 @@ export default function Home() {
   const [myListShowAll, setMyListShowAll] = useState(false)
   const [myWorkingOpen, setMyWorkingOpen] = useState(true)
   const [top3Over, setTop3Over] = useState(false)
+  const [ideasOpenCat, setIdeasOpenCat] = useState<string | null>(null)
+  const [ideasNew, setIdeasNew] = useState('')
+  const [ideasAdded, setIdeasAdded] = useState<string[]>([])
   const [abundanceSources, setAbundanceSources] = useState<string[]>(DEFAULT_ABUNDANCE_SOURCES)
   const [abKind, setAbKind] = useState<'cash' | 'item'>('cash')
   const [abAmount, setAbAmount] = useState('')
@@ -8759,14 +8762,129 @@ export default function Home() {
     </div>
     )
   }
+
+  // ---------- Ideas tab ----------
+  type IdeaCard = { key: string; id: number; tab: 'life-admin' | 'parking-lot'; title: string; notes: string | null; sort: number }
+  const IDEA_CATS: { key: string; label: string; main: string; tint: string }[] = [
+    { key: 'new',       label: 'New ideas',  main: '#c2410c', tint: '#fdf0ec' },
+    { key: 'life',      label: 'Life',       main: '#A16207', tint: '#FEF6DC' },
+    { key: 'business',  label: 'Business',   main: '#C2410C', tint: '#FFEDD5' },
+    { key: 'boys',      label: 'Boys',       main: '#4D7C0F', tint: '#EEF7E0' },
+    { key: 'family',    label: 'Family Fun', main: '#0F766E', tint: '#DDF3F0' },
+    { key: 'vacations', label: 'Vacations',  main: '#BE185D', tint: '#FCE7F3' },
+    { key: 'medical',   label: 'Medical',    main: '#475569', tint: '#F1F5F9' },
+  ]
+  const ideaCardsByCat = (() => {
+    const out: Record<string, IdeaCard[]> = { new: [], life: [], business: [], boys: [], family: [], vacations: [], medical: [] }
+    const boyRe = /STRYKER|MAVERICK|CANNON|MISSILE/i
+    lifeAdminCards.forEach(c => {
+      if (c.column_key !== 'life-improvement' && c.column_key !== 'ideas-business') return
+      const cat = c.column_key === 'ideas-business' ? 'business' : (boyRe.test(c.title) ? 'boys' : 'life')
+      out[cat].push({ key: `la-${c.id}`, id: c.id, tab: 'life-admin', title: c.title, notes: c.notes, sort: c.sort_order })
+    })
+    parkingLotDBCards.forEach(c => {
+      const cat = c.bucket === 'Vacations' ? 'vacations' : c.bucket === 'Medical' ? 'medical' : c.bucket === 'Unsorted' ? 'new' : 'family'
+      out[cat].push({ key: `pl-${c.id}`, id: c.id, tab: 'parking-lot', title: c.title, notes: c.notes || c.description, sort: c.sort_order })
+    })
+    Object.values(out).forEach(arr => arr.sort((a, b) => a.sort - b.sort))
+    return out
+  })()
+  const addIdeaQuick = async () => {
+    const title = ideasNew.trim(); if (!title) return
+    setIdeasNew('')
+    const existing = parkingLotDBCards.filter(c => c.bucket === 'Unsorted')
+    const { data, error } = await supabase.from('parking_lot_cards').insert({ title, description: null, bucket: 'Unsorted', tag: 'New Idea', sort_order: existing.length }).select().single()
+    if (error || !data) { alert('Could not save, please try again.'); setIdeasNew(title); return }
+    setParkingLotDBCards(prev => [data, ...prev])
+    setIdeasOpenCat('new')
+  }
+  const ideaToMyList = async (key: string, title: string, sourceRef: string) => {
+    const minOrder = myOpen.length ? Math.min(...myOpen.map(i => i.sort_order)) - 1 : 0
+    const { data, error } = await supabase.from('my_list').insert({ title, sort_order: minOrder, source: 'idea', source_ref: sourceRef, list_key: 'todo' }).select().single()
+    if (error || !data) { alert('Could not add, please try again.'); return }
+    setMyList(prev => [...prev, data as MyListItem])
+    setIdeasAdded(prev => [...prev, key])
+  }
+  const renderIdeasTab = () => {
+    const open = IDEA_CATS.find(c => c.key === ideasOpenCat)
+    const cards = open ? ideaCardsByCat[open.key] : []
+    return (
+      <div className="space-y-4">
+        <div className="bg-[#fffdf9] rounded-3xl p-5 border border-[#f0d9d0]">
+          <div className="text-xs uppercase tracking-[0.2em] font-semibold text-[#7a5c5c] mb-3">Ideas</div>
+          <div className="flex gap-2">
+            <input value={ideasNew} onChange={e => setIdeasNew(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') addIdeaQuick() }}
+              placeholder="+ New idea, sort it later" className="flex-1 min-w-0 text-sm border border-[#f0d9d0] rounded-xl px-3 py-2 bg-white text-[#3d2c2c] outline-none focus:border-[#e8917a]" />
+            {ideasNew.trim() && <button onClick={addIdeaQuick} className="px-4 py-2 rounded-xl bg-[#e8917a] text-white text-sm font-medium hover:bg-[#d4745d] transition-colors">Save</button>}
+          </div>
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mt-4">
+            {IDEA_CATS.filter(c => c.key !== 'new' || ideaCardsByCat.new.length > 0).map(c => (
+              <button key={c.key} onClick={() => setIdeasOpenCat(ideasOpenCat === c.key ? null : c.key)}
+                className={`rounded-2xl px-4 py-3 text-left transition-all border-2 ${ideasOpenCat === c.key ? 'shadow-sm' : 'border-transparent hover:opacity-90'}`}
+                style={{ backgroundColor: c.tint, borderColor: ideasOpenCat === c.key ? c.main : 'transparent' }}>
+                <div className="text-sm font-semibold" style={{ color: c.main }}>{c.label}</div>
+                <div className="text-xs mt-0.5" style={{ color: c.main, opacity: 0.75 }}>{ideaCardsByCat[c.key].length} {ideaCardsByCat[c.key].length === 1 ? 'idea' : 'ideas'}</div>
+              </button>
+            ))}
+            <button onClick={() => setActiveTab('roadmap')} className="rounded-2xl px-4 py-3 text-left bg-[#f3ede9] hover:opacity-90 transition-all">
+              <div className="text-sm font-semibold text-[#7a5c5c]">Road Map</div>
+              <div className="text-xs text-[#7a5c5c] opacity-75 mt-0.5">open →</div>
+            </button>
+          </div>
+        </div>
+        {open && (
+          <div className="bg-[#fffdf9] rounded-3xl p-5 border-2" style={{ borderColor: open.tint }}>
+            <div className="flex items-baseline justify-between mb-3">
+              <div className="text-xs uppercase tracking-[0.2em] font-semibold" style={{ color: open.main }}>{open.label}</div>
+              <button onClick={() => setIdeasOpenCat(null)} className="text-sm text-[#b8958a] hover:text-[#3d2c2c]">×</button>
+            </div>
+            {cards.length === 0 && <p className="text-sm text-[#b8958a] italic">Nothing here yet.</p>}
+            <div className="grid gap-3 md:grid-cols-2">
+              {cards.map(card => {
+                const items = cardItems.filter(i => i.card_id === card.id && i.card_tab === card.tab).sort((a, b) => a.sort_order - b.sort_order)
+                const openItems = items.filter(i => !i.completed)
+                const doneCount = items.length - openItems.length
+                return (
+                  <div key={card.key} className="rounded-2xl p-4 border-l-4" style={{ backgroundColor: open.tint + '80', borderLeftColor: open.main }}>
+                    <div className="flex items-start gap-2">
+                      <div className="flex-1 min-w-0 text-sm font-semibold text-[#3d2c2c] break-words">{card.title}</div>
+                      {ideasAdded.includes(card.key)
+                        ? <span className="text-[11px] text-[#15803D] shrink-0">✓ on My List</span>
+                        : <button onClick={() => ideaToMyList(card.key, card.title, `${card.tab}:${card.id}`)} className="text-[11px] px-2 py-0.5 rounded-full bg-white text-[#7a5c5c] hover:text-[#3d2c2c] shrink-0 border border-[#f0d9d0]">→ My List</button>}
+                    </div>
+                    {card.notes && <div className="text-xs text-[#7a5c5c] mt-1 whitespace-pre-wrap break-words line-clamp-3">{card.notes}</div>}
+                    {openItems.length > 0 && (
+                      <div className="mt-2 space-y-1">
+                        {openItems.map(it => (
+                          <div key={it.id} className="group flex items-start gap-2">
+                            <input type="checkbox" checked={false} onChange={() => toggleCardItem(it)} className="mt-0.5 w-3.5 h-3.5 accent-[#e8917a] shrink-0 cursor-pointer" />
+                            <span className="flex-1 min-w-0 text-xs text-[#3d2c2c] break-words">{it.label}</span>
+                            {ideasAdded.includes(`item-${it.id}`)
+                              ? <span className="text-[10px] text-[#15803D] shrink-0">✓</span>
+                              : <button onClick={() => ideaToMyList(`item-${it.id}`, it.label, `card_item:${it.id}`)} title="Move this step to My List" className="text-[10px] text-[#b8958a] hover:text-[#3d2c2c] shrink-0 md:opacity-0 md:group-hover:opacity-100">→ My List</button>}
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                    {doneCount > 0 && <div className="text-[11px] text-[#b8958a] mt-2">{doneCount} step{doneCount === 1 ? '' : 's'} done</div>}
+                  </div>
+                )
+              })}
+            </div>
+            <p className="text-xs text-[#b8958a] mt-3">To edit or add steps, open {open.key === 'life' || open.key === 'business' || open.key === 'boys' ? 'Life Admin' : 'Parking Lot'} under More.</p>
+          </div>
+        )}
+      </div>
+    )
+  }
   // Main navigation (redesign step 1). Home shows Life Admin and Ideas shows Parking Lot until their new pages are built.
   const MAIN_NAV: { id: string; label: string; icon: string; tab: string }[] = [
     { id: 'home',  label: 'Home',  icon: '⌂', tab: 'home' },
-    { id: 'ideas', label: 'Ideas', icon: '◆', tab: 'parking-lot' },
+    { id: 'ideas', label: 'Ideas', icon: '◆', tab: 'ideas' },
     { id: 'money', label: 'Money', icon: '💰', tab: 'financial' },
     { id: 'more',  label: 'More',  icon: '☰', tab: 'more' },
   ]
-  const activeMainNav = activeTab === 'home' ? 'home' : activeTab === 'parking-lot' ? 'ideas' : activeTab === 'financial' ? 'money' : 'more'
+  const activeMainNav = activeTab === 'home' ? 'home' : activeTab === 'ideas' ? 'ideas' : activeTab === 'financial' ? 'money' : 'more'
   const moreTabs = [...tabOrder.filter(id => TAB_META[id]), ...Object.keys(TAB_META).filter(id => !tabOrder.includes(id))]
   const renderMoreView = () => (
     <div className="bg-[#fffdf9] rounded-3xl p-5 border border-[#f0d9d0]">
@@ -8837,6 +8955,7 @@ export default function Home() {
         {activeTab === 'financial' && renderFinancialView()}
         {activeTab === 'more' && renderMoreView()}
         {activeTab === 'home' && renderHomeView()}
+        {activeTab === 'ideas' && renderIdeasTab()}
       </div>
 
       {/* Mobile bottom tab bar */}
