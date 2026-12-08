@@ -344,7 +344,7 @@ export default function Home() {
   const [myDragId, setMyDragId] = useState<string | null>(null)
   const [myOverId, setMyOverId] = useState<string | null>(null)
   const [myListShowAll, setMyListShowAll] = useState(false)
-  const [myWorkingOpen, setMyWorkingOpen] = useState(true)
+  const [myWorkingOpen, setMyWorkingOpen] = useState(false)
   const [myLaterOpen, setMyLaterOpen] = useState(false)
   const [myAddText, setMyAddText] = useState<Record<string, string>>({})
   const [top3Over, setTop3Over] = useState(false)
@@ -8769,14 +8769,14 @@ export default function Home() {
         <div className="text-base font-semibold text-[#3d2c2c] tracking-wide">STEELE LIFE</div>
         <div className="text-xs text-[#b8958a] mt-0.5">{todayLabel}</div>
       </div>
-      <div className="grid gap-4 md:grid-cols-2 items-start">
-        <div className="space-y-4">
+      <div className="flex flex-col gap-4 md:grid md:grid-cols-2 md:items-start">
+        <div className="contents md:block md:space-y-4">
           {/* Today's top 3 */}
           <div
             onDragOver={e => { if (myDragId) { e.preventDefault(); setTop3Over(true) } }}
             onDragLeave={() => setTop3Over(false)}
             onDrop={e => { e.preventDefault(); if (myDragId) addToTop3(myDragId); setMyDragId(null); setMyOverId(null); setTop3Over(false) }}
-            className={`rounded-3xl p-5 border-2 transition-colors ${top3Over ? 'bg-[#fbe3da] border-[#e8917a]' : 'bg-[#fdf0ec] border-[#eab3a3]'}`}>
+            className={`order-1 md:order-none rounded-3xl p-5 border-2 transition-colors ${top3Over ? 'bg-[#fbe3da] border-[#e8917a]' : 'bg-[#fdf0ec] border-[#eab3a3]'}`}>
             <div className="flex items-baseline justify-between mb-3">
               <div className="text-xs uppercase tracking-[0.2em] font-semibold text-[#7a5c5c]">Today's top 3</div>
               <span className="text-xs text-[#b8958a]">{myTop3.length < 3 ? 'drag from your list, or tap ☆' : ''}</span>
@@ -8812,7 +8812,7 @@ export default function Home() {
             </div>
           </div>
           {/* My List */}
-          <div className="bg-[#fffdf9] rounded-3xl p-5 border border-[#f0d9d0]">
+          <div className="order-2 md:order-none bg-[#fffdf9] rounded-3xl p-5 border border-[#f0d9d0]">
             <div className="flex items-baseline justify-between mb-3">
               <div className="text-xs uppercase tracking-[0.2em] font-semibold text-[#7a5c5c]">My list</div>
               <span className="text-xs text-[#b8958a] shrink-0">{myOpen.length} to do</span>
@@ -8836,7 +8836,7 @@ export default function Home() {
             )}
           </div>
           {/* Later */}
-          <div className="bg-[#fffdf9] rounded-3xl p-5 border border-[#f0d9d0]"
+          <div className="order-3 md:order-none bg-[#fffdf9] rounded-3xl p-5 border border-[#f0d9d0]"
             onDragOver={e => { if (myDragId && myLater.length === 0) e.preventDefault() }}
             onDrop={e => { e.preventDefault(); if (myDragId && myLater.length === 0) { updateMyItem(myDragId, { list_key: 'later', top_rank: null, sort_order: 0 }) } setMyDragId(null); setMyOverId(null) }}>
             <button onClick={() => setMyLaterOpen(v => !v)} className="w-full flex items-baseline justify-between">
@@ -8852,7 +8852,7 @@ export default function Home() {
             )}
           </div>
           {/* Working on */}
-          <div className="bg-[#fffdf9] rounded-3xl p-5 border border-[#f0d9d0]"
+          <div className="order-4 md:order-none bg-[#fffdf9] rounded-3xl p-5 border border-[#f0d9d0]"
             onDragOver={e => { if (myDragId && myWorking.length === 0) e.preventDefault() }}
             onDrop={e => { e.preventDefault(); if (myDragId && myWorking.length === 0) { updateMyItem(myDragId, { list_key: 'working', top_rank: null, sort_order: 0 }) } setMyDragId(null); setMyOverId(null) }}>
             <button onClick={() => setMyWorkingOpen(v => !v)} className="w-full flex items-baseline justify-between">
@@ -8868,9 +8868,9 @@ export default function Home() {
             )}
           </div>
         </div>
-        <div className="space-y-4">
+        <div className="contents md:block md:space-y-4">
         {/* This week */}
-        <div className="bg-[#fffdf9] rounded-3xl p-5 border border-[#f0d9d0]">
+        <div className="order-6 md:order-none bg-[#fffdf9] rounded-3xl p-5 border border-[#f0d9d0]">
           <div className="flex items-baseline justify-between mb-2">
             <div className="text-xs uppercase tracking-[0.2em] font-semibold text-[#7a5c5c]">This week</div>
             {renderSportsToggle()}
@@ -8903,8 +8903,8 @@ export default function Home() {
             ))}
           </div>
         </div>
-        {renderFromRiver()}
-        {renderIdeaOfWeek()}
+        <div className="order-5 md:order-none">{renderFromRiver()}</div>
+        <div className="order-7 md:order-none">{renderIdeaOfWeek()}</div>
         </div>
       </div>
     </div>
