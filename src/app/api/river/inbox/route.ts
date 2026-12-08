@@ -16,6 +16,11 @@ export async function GET() {
 
 export async function PATCH(req: NextRequest) {
   const body = await req.json().catch(() => ({}))
+  if (Array.isArray(body?.finish_sorting)) {
+    const { data, error } = await supabase.rpc('river_finish_sorting', { p_secret: dbSecret(), p_ids: body.finish_sorting })
+    if (error) return NextResponse.json({ error: error.message }, { status: 500 })
+    return NextResponse.json({ ok: true, cleared: data })
+  }
   const { id } = body || {}
   if (!id) return NextResponse.json({ error: 'Missing id' }, { status: 400 })
   if ('unsubscribe' in body) {

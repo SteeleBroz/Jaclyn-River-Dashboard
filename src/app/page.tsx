@@ -355,6 +355,7 @@ export default function Home() {
   const [riverFolders, setRiverFolders] = useState<string[]>([])
   const [riverView, setRiverView] = useState<'coming' | 'sorted' | null>(null)
   const [riverDoneOpen, setRiverDoneOpen] = useState(false)
+  const [riverOffOpen, setRiverOffOpen] = useState(false)
   const [riverOpenId, setRiverOpenId] = useState<string | null>(null)
   const [riverItems, setRiverItems] = useState<RiverItem[]>([])
   const [riverLoaded, setRiverLoaded] = useState(false)
@@ -8854,6 +8855,15 @@ export default function Home() {
     const r = await fetch('/api/river/inbox', { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: item.id, done }) })
     if (!r.ok) { setRiverItems(prev => prev.map(i => i.id === item.id ? { ...i, done: !done } : i)); alert('Could not save, please try again.') }
   }
+  const finishSorting = async (ids: string[]) => {
+    if (!ids.length) return
+    const keep = riverItems
+    setRiverItems(prev => prev.filter(i => !ids.includes(i.id)))
+    setRiverView(null)
+    setTimeout(() => document.getElementById('from-river')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 0)
+    const r = await fetch('/api/river/inbox', { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ finish_sorting: ids }) })
+    if (!r.ok) { setRiverItems(keep); alert('Could not save, please try again.') }
+  }
   const hideRiverItem = async (item: RiverItem) => {
     if (!confirm('Delete this for good?')) return
     setRiverItems(prev => prev.filter(i => i.id !== item.id))
@@ -9039,7 +9049,10 @@ export default function Home() {
               )
             })}
           {soonOff.length > 0 && (
-            <div className="mt-2 border-t border-[#c9d6ee] divide-y divide-[#f5e6e0]">{soonOff.map(i => soonRow(i, true))}</div>
+            <div className="mt-2 border-t border-[#c9d6ee]">
+              <button onClick={() => setRiverOffOpen(v => !v)} className="text-[11px] text-[#7a5c5c] py-1.5 hover:text-[#3d2c2c]">{riverOffOpen ? '▾ Hide' : '▸ Show'} crossed off ({soonOff.length})</button>
+              {riverOffOpen && <div className="divide-y divide-[#f5e6e0]">{soonOff.map(i => soonRow(i, true))}</div>}
+            </div>
           )}
         </div>
         <div className="flex flex-wrap gap-2 mt-3">
@@ -9055,8 +9068,8 @@ export default function Home() {
         )}
         {riverView === 'sorted' && (
           <div className="mt-3">
-            <p className="text-xs text-[#b8958a] mb-2">Emails River filed for you. Pick a different folder if one is wrong, or tap 👎 to unsubscribe. River does it tonight.</p>
-            {sorted.length === 0 ? <p className="text-sm text-[#b8958a] italic">Nothing sorted in the last two weeks.</p> : (
+            <p className="text-xs text-[#b8958a] mb-2">Emails River filed for you. Pick a different folder if one is wrong, or tap 👎 to unsubscribe. When you're done, tap Finished sorting at the bottom and they'll clear.</p>
+            {sorted.length === 0 ? <p className="text-sm text-[#b8958a] italic">All sorted, nothing new to check.</p> : (
               <div className="divide-y divide-[#f5e6e0]">
                 {sorted.map(i => (
                   <div key={i.id} className="py-2 flex flex-col sm:flex-row sm:items-center gap-1.5 sm:gap-3">
@@ -9084,7 +9097,10 @@ export default function Home() {
             )}
             {pendingMoves > 0 && <p className="text-xs text-[#c2410c] mt-2">{pendingMoves === 1 ? '1 folder change' : `${pendingMoves} folder changes`} waiting for River.</p>}
             {pendingUnsubs > 0 && <p className="text-xs text-[#B42318] mt-1">{pendingUnsubs === 1 ? '1 unsubscribe' : `${pendingUnsubs} unsubscribes`} waiting for River. Tap 👎 again to undo before tonight.</p>}
-            <button onClick={() => { setRiverView(null); setTimeout(() => document.getElementById('from-river')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 0) }} className="mt-3 w-full text-xs py-2 rounded-xl bg-white border border-[#f0d9d0] text-[#7a5c5c] hover:text-[#3d2c2c]">▴ Close Sorted</button>
+            {sorted.length > 0 && (
+              <button onClick={() => finishSorting(sorted.map(x => x.id))} className="mt-3 w-full text-sm py-2.5 rounded-xl bg-[#e8917a] text-white font-medium hover:bg-[#d4745d]">✓ Finished sorting, clear these {sorted.length}</button>
+            )}
+            <button onClick={() => { setRiverView(null); setTimeout(() => document.getElementById('from-river')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 0) }} className="mt-2 w-full text-xs py-2 rounded-xl bg-white border border-[#f0d9d0] text-[#7a5c5c] hover:text-[#3d2c2c]">▴ Close Sorted</button>
           </div>
         )}
       </div>

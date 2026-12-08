@@ -9,7 +9,8 @@ import { supabase } from '@/lib/supabase'
 //   applied: [ids]                       folder moves River has made in Gmail
 //   unsubscribed: [ids]                  unsubscribes River has finished
 //   (a single item object at the top level also works)
-// GET ?since=<ISO>: folder changes and unsubscribe requests Jaclyn picked, plus items she ticked done since that time.
+// GET ?since=<ISO>: folder changes and unsubscribe requests Jaclyn picked, items she ticked done since that time,
+//   and 'reviewed': sorted emails she checked and cleared with Finished sorting (folder = final folder).
 const auth = (req: NextRequest) => {
   const apiSecret = (process.env.RIVER_API_SECRET || '').trim()
   return !!apiSecret && req.headers.get('authorization') === `Bearer ${apiSecret}`
