@@ -351,9 +351,10 @@ export default function Home() {
   const [iowLaterOpen, setIowLaterOpen] = useState(false)
   const [iowShowAll, setIowShowAll] = useState(false)
   const [iowOpen, setIowOpen] = useState(false)
-  type RiverItem = { id: string; subject: string; sender: string | null; summary: string | null; action: string | null; due_date: string | null; gmail_url: string | null; mailbox: string | null; received_at: string | null; done: boolean; created_at: string; kind: string | null; priority: string | null; event_date: string | null; folder: string | null; move_to: string | null; unsubscribe?: boolean; unsubscribe_applied_at?: string | null }
+  type RiverItem = { id: string; subject: string; sender: string | null; summary: string | null; action: string | null; due_date: string | null; gmail_url: string | null; mailbox: string | null; received_at: string | null; done: boolean; created_at: string; kind: string | null; priority: string | null; event_date: string | null; folder: string | null; move_to: string | null; unsubscribe?: boolean; unsubscribe_applied_at?: string | null; event_time?: string | null; location?: string | null; bring?: string | null; sign_by?: string | null }
   const [riverFolders, setRiverFolders] = useState<string[]>([])
   const [riverView, setRiverView] = useState<'coming' | 'sorted' | null>(null)
+  const [riverSkipOpen, setRiverSkipOpen] = useState(false)
   const [riverItems, setRiverItems] = useState<RiverItem[]>([])
   const [riverLoaded, setRiverLoaded] = useState(false)
   const [riverShowAll, setRiverShowAll] = useState(false)
@@ -8911,8 +8912,50 @@ export default function Home() {
   }
   const renderFromRiver = () => {
     const todos = riverItems.filter(i => !i.done && (i.kind || 'todo') === 'todo')
-    const coming = riverItems.filter(i => !i.done && i.kind === 'coming_up')
-      .sort((a, b) => (a.event_date || a.due_date || '9999').localeCompare(b.event_date || b.due_date || '9999'))
+    const todayKey = new Date().toLocaleDateString('en-CA', { timeZone: 'America/New_York' })
+    const dayDiff = (d: string) => Math.round((new Date(d + 'T12:00:00').getTime() - new Date(todayKey + 'T12:00:00').getTime()) / 86400000)
+    const evDate = (i: RiverItem) => i.event_date || i.due_date || ''
+    const byDate = (a: RiverItem, b: RiverItem) => (evDate(a) || '9999').localeCompare(evDate(b) || '9999') || (a.event_time || '').localeCompare(b.event_time || '')
+    const allComing = riverItems.filter(i => i.kind === 'coming_up' && (!evDate(i) || dayDiff(evDate(i)) >= 0)).sort(byDate)
+    const soon = allComing.filter(i => !i.done && evDate(i) && dayDiff(evDate(i)) <= 14)
+    const skipped = allComing.filter(i => i.done && evDate(i) && dayDiff(evDate(i)) <= 14)
+    const coming = allComing.filter(i => !i.done && (!evDate(i) || dayDiff(evDate(i)) > 14))
+    const SOON_GROUPS = [
+      { label: 'Today', test: (n: number) => n === 0 },
+      { label: 'Tomorrow', test: (n: number) => n === 1 },
+      { label: 'This week', test: (n: number) => n >= 2 && n <= 7 },
+      { label: 'Next week', test: (n: number) => n >= 8 && n <= 14 },
+    ]
+    const fmtTime = (t?: string | null) => {
+      if (!t) return ''
+      const m = t.match(/^(\d{1,2}):(\d{2})$/)
+      if (!m) return t
+      const h = +m[1]; return `${h % 12 || 12}:${m[2]} ${h < 12 ? 'AM' : 'PM'}`
+    }
+    const soonRow = (i: RiverItem, off: boolean) => {
+      const d = evDate(i)
+      const when = [d ? riverDayLabel(d) : '', fmtTime(i.event_time)].filter(Boolean).join(', ')
+      return (
+        <div key={i.id} className="py-2.5 flex items-start gap-3">
+          <input type="checkbox" checked={off} onChange={() => setRiverDone(i, !off)} title={off ? 'Put it back' : 'Not going, cross it off'} className="w-4 h-4 mt-1 accent-[#1D4ED8] shrink-0 cursor-pointer" />
+          <div className={`flex-1 min-w-0 ${off ? 'opacity-60' : ''}`}>
+            <div className="flex flex-wrap items-center gap-1.5">
+              {when && <span className="text-[11px] px-2 py-0.5 rounded-lg font-semibold bg-[#E3EEFF] text-[#1D4ED8]">{when}</span>}
+              <span className={`text-sm font-semibold break-words ${off ? 'line-through text-[#b8958a]' : 'text-[#3d2c2c]'}`}>{i.subject}</span>
+            </div>
+            {!off && (
+              <div className="mt-1 space-y-0.5 text-sm text-[#7a5c5c] break-words">
+                {i.location && <div>📍 {i.location}</div>}
+                {i.bring && <div>🎒 {i.bring}</div>}
+                {i.sign_by && <div className="text-[#B42318]">Sign up or pay by {riverDayLabel(i.sign_by)}</div>}
+                {i.summary && <div>{i.summary}</div>}
+                {i.gmail_url && <a href={riverEmailLink(i)} target="_blank" rel="noopener noreferrer" className="inline-block mt-1 text-[11px] px-2 py-0.5 rounded-full bg-white border border-[#f0d9d0] text-[#7a5c5c] hover:text-[#3d2c2c]">Open email</a>}
+              </div>
+            )}
+          </div>
+        </div>
+      )
+    }
     const sorted = riverItems.filter(i => i.kind === 'sorted')
       .sort((a, b) => (b.received_at || b.created_at).localeCompare(a.received_at || a.created_at))
     const folders = Array.from(new Set([...riverFolders, ...sorted.map(s => s.folder || '').filter(Boolean)]))
@@ -8942,15 +8985,38 @@ export default function Home() {
               </div>
             )
           })}
+        <div className="mt-4 rounded-2xl border-l-4 pl-3 pr-1 pb-1" style={{ borderLeftColor: '#1D4ED8', backgroundColor: '#E3EEFF66' }}>
+          <div className="flex items-baseline justify-between pt-2 pr-2">
+            <div className="text-[11px] uppercase tracking-[0.15em] font-semibold text-[#1D4ED8]">Next 2 weeks ({soon.length})</div>
+            <span className="text-[10px] text-[#b8958a]">tick if you're not going</span>
+          </div>
+          {soon.length === 0 ? <p className="text-sm text-[#b8958a] italic py-2">Nothing on the calendar from email yet.</p>
+            : SOON_GROUPS.map(g => {
+              const list = soon.filter(i => g.test(dayDiff(evDate(i))))
+              if (!list.length) return null
+              return (
+                <div key={g.label} className="mt-1">
+                  <div className="text-[11px] font-semibold text-[#7a5c5c] pt-1">{g.label}</div>
+                  <div className="divide-y divide-[#f5e6e0]">{list.map(i => soonRow(i, false))}</div>
+                </div>
+              )
+            })}
+          {skipped.length > 0 && (
+            <div className="mt-2 border-t border-[#dbe5f5] pt-1">
+              <button onClick={() => setRiverSkipOpen(v => !v)} className="text-[11px] font-semibold text-[#7a5c5c] py-1 hover:text-[#3d2c2c]">{riverSkipOpen ? '▾' : '▸'} Not going ({skipped.length})</button>
+              {riverSkipOpen && <div className="divide-y divide-[#f5e6e0]">{skipped.map(i => soonRow(i, true))}</div>}
+            </div>
+          )}
+        </div>
         <div className="flex flex-wrap gap-2 mt-3">
-          {btn('coming', 'Coming up', coming.length)}
+          {btn('coming', 'Later', coming.length)}
           {btn('sorted', 'Sorted', sorted.length)}
         </div>
         {riverView === 'coming' && (
           <div className="mt-3 rounded-2xl border-l-4 pl-3 pr-1" style={{ borderLeftColor: '#1D4ED8', backgroundColor: '#E3EEFF66' }}>
-            {coming.length === 0 ? <p className="text-sm text-[#b8958a] italic py-3">Nothing coming up yet.</p>
-              : <div className="divide-y divide-[#f5e6e0]">{coming.map(i => renderRiverRow(i, (i.event_date || i.due_date) ? riverDayLabel((i.event_date || i.due_date) as string) : 'Soon'))}</div>}
-            {coming.length > 3 && <button onClick={() => setRiverView(null)} className="my-2 w-full text-xs py-2 rounded-xl bg-white border border-[#f0d9d0] text-[#7a5c5c] hover:text-[#3d2c2c]">▴ Close Coming up</button>}
+            {coming.length === 0 ? <p className="text-sm text-[#b8958a] italic py-3">Nothing further out yet.</p>
+              : <div className="divide-y divide-[#f5e6e0]">{coming.map(i => soonRow(i, false))}</div>}
+            {coming.length > 3 && <button onClick={() => setRiverView(null)} className="my-2 w-full text-xs py-2 rounded-xl bg-white border border-[#f0d9d0] text-[#7a5c5c] hover:text-[#3d2c2c]">▴ Close Later</button>}
           </div>
         )}
         {riverView === 'sorted' && (
