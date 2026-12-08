@@ -2884,7 +2884,7 @@ export default function Home() {
   const SPORTS_LABELS: [string, string][] = [['team_name', 'Team'], ['time_to_arrive', 'Arrive by'], ['location', 'Where'], ['field_court', 'Field or court'], ['uniform', 'Uniform'], ['game_1_time', 'Game 1'], ['game_2_time', 'Game 2'], ['game_3_time', 'Game 3'], ['chaperone', 'Driving'], ['game_details', 'Notes']]
   const renderSportsToggle = () => (
     <button onClick={toggleSports} title={showSports ? 'Hide sports' : 'Show sports'}
-      className={`text-[11px] px-2.5 py-1 rounded-full border transition-colors ${showSports ? 'bg-[#DFF5E6] border-[#15803D] text-[#15803D]' : 'bg-white border-[#f0d9d0] text-[#b8958a]'}`}>
+      className={`text-[11px] px-2.5 py-1 rounded-full border whitespace-nowrap shrink-0 transition-colors ${showSports ? 'bg-[#DFF5E6] border-[#15803D] text-[#15803D]' : 'bg-white border-[#f0d9d0] text-[#b8958a]'}`}>
       Sports {showSports ? 'on' : 'off'}
     </button>
   )
@@ -2994,9 +2994,9 @@ export default function Home() {
     return (
       <div className="bg-[#fffaf6] rounded-xl p-3 md:p-6 mt-3 md:mt-6">
         {/* Calendar Header */}
-        <div className="flex items-center justify-between mb-2 md:mb-6">
-          <div className="flex items-center gap-1 md:gap-4">
-            <h2 className="text-base md:text-xl font-bold text-[#6f5460]">Calendar</h2>
+        <div className="flex flex-wrap items-center justify-between gap-2 mb-2 md:mb-6">
+          <div className="flex flex-wrap items-center gap-1.5 md:gap-4">
+            <h2 className="text-base md:text-xl font-bold text-[#6f5460] whitespace-nowrap">Calendar</h2>
             {renderSportsToggle()}
             <div className="flex gap-1 bg-[#f3e5ea] rounded-lg p-1">
               {(['month', 'week', 'day', 'year'] as const).map(view => (
@@ -3009,14 +3009,14 @@ export default function Home() {
                       : 'text-[#a68592] hover:text-[#6f5460] hover:bg-[#252545]'
                   }`}
                 >
-                  {view.charAt(0).toUpperCase() + view.slice(1)}
+                  <span className="whitespace-nowrap">{view.charAt(0).toUpperCase() + view.slice(1)}</span>
                 </button>
               ))}
             </div>
           </div>
           
           <div className="flex items-center gap-1 md:gap-4">
-            <div className="text-xs md:text-lg font-medium text-[#6f5460]">{getCalendarTitle()}</div>
+            <div className="text-xs md:text-lg font-medium text-[#6f5460] whitespace-nowrap">{getCalendarTitle()}</div>
             <div className="flex gap-1">
               <button
                 onClick={() => navigateCalendar('prev')}
@@ -3026,7 +3026,7 @@ export default function Home() {
               </button>
               <button
                 onClick={() => setCalendarDate(new Date())}
-                className="px-2 md:px-3 py-0.5 md:py-1 text-xs md:text-sm bg-[#f3e5ea] text-[#a68592] hover:text-[#6f5460] rounded transition-colors"
+                className="px-2 md:px-3 py-0.5 md:py-1 text-xs md:text-sm bg-[#f3e5ea] text-[#a68592] hover:text-[#6f5460] rounded transition-colors whitespace-nowrap"
               >
                 Today
               </button>
