@@ -8927,6 +8927,7 @@ export default function Home() {
     const allComing = riverItems.filter(i => i.kind === 'coming_up' && (!evDate(i) || dayDiff(evDate(i)) >= 0)).sort(byDate)
     const soon = allComing.filter(i => evDate(i) && dayDiff(evDate(i)) <= 14)
     const soonActive = soon.filter(i => !i.done).length
+    const soonOff = soon.filter(i => i.done)
     const coming = allComing.filter(i => !i.done && (!evDate(i) || dayDiff(evDate(i)) > 14))
     const SOON_GROUPS = [
       { label: 'Today', test: (n: number) => n === 0 },
@@ -8952,7 +8953,6 @@ export default function Home() {
               {off
                 ? <button onClick={() => setRiverOpenId(riverOpenId === i.id ? null : i.id)} className="text-left text-sm font-semibold break-words line-through text-[#b8958a] hover:text-[#7a5c5c]">{riverOpenId === i.id ? '▾' : '▸'} {i.subject}</button>
                 : <span className="text-sm font-semibold break-words text-[#3d2c2c]">{i.subject}</span>}
-              {off && <span className="text-[10px] px-1.5 py-0.5 rounded bg-[#f1ece9] text-[#7a5c5c]">not going</span>}
             </div>
             {(!off || riverOpenId === i.id) && (
               <div className="mt-1 space-y-0.5 text-sm text-[#7a5c5c] break-words">
@@ -9025,19 +9025,22 @@ export default function Home() {
         <div className="mt-4 rounded-2xl border-l-4 pl-3 pr-1 pb-1" style={{ borderLeftColor: '#1D4ED8', backgroundColor: '#E3EEFF66' }}>
           <div className="flex items-baseline justify-between pt-2 pr-2">
             <div className="text-[11px] uppercase tracking-[0.15em] font-semibold text-[#1D4ED8]">Next 2 weeks ({soonActive})</div>
-            <span className="text-[10px] text-[#b8958a]">tick if you're not going, it stays crossed out</span>
+            <span className="text-[10px] text-[#b8958a]">tick if you're not going</span>
           </div>
           {soon.length === 0 ? <p className="text-sm text-[#b8958a] italic py-2">Nothing on the calendar from email yet.</p>
             : SOON_GROUPS.map(g => {
-              const list = soon.filter(i => g.test(dayDiff(evDate(i))))
+              const list = soon.filter(i => !i.done && g.test(dayDiff(evDate(i))))
               if (!list.length) return null
               return (
                 <div key={g.label} className="mt-1">
                   <div className="text-[11px] font-semibold text-[#7a5c5c] pt-1">{g.label}</div>
-                  <div className="divide-y divide-[#f5e6e0]">{list.map(i => soonRow(i, !!i.done))}</div>
+                  <div className="divide-y divide-[#f5e6e0]">{list.map(i => soonRow(i, false))}</div>
                 </div>
               )
             })}
+          {soonOff.length > 0 && (
+            <div className="mt-2 border-t border-[#c9d6ee] divide-y divide-[#f5e6e0]">{soonOff.map(i => soonRow(i, true))}</div>
+          )}
         </div>
         <div className="flex flex-wrap gap-2 mt-3">
           {btn('coming', 'Later', coming.length)}
