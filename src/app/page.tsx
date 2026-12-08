@@ -364,8 +364,8 @@ export default function Home() {
   const [showSchool, setShowSchool] = useState(true)
   const [schoolOpenId, setSchoolOpenId] = useState<string | null>(null)
   const [schoolFormOpen, setSchoolFormOpen] = useState(false)
-  const [calFilter, setCalFilter] = useState<'all' | 'school' | 'sports'>('all')
-  const [weekFilter, setWeekFilter] = useState<'all' | 'school' | 'sports'>('all')
+  const [calFilter, setCalFilter] = useState<'events' | 'all' | 'school' | 'sports'>('events')
+  const [weekFilter, setWeekFilter] = useState<'events' | 'all' | 'school' | 'sports'>('events')
   const [schoolDetailId, setSchoolDetailId] = useState<string | null>(null)
   const [schoolForm, setSchoolForm] = useState<Record<string, string>>({})
   const [schoolSaving, setSchoolSaving] = useState(false)
@@ -847,8 +847,8 @@ export default function Home() {
     loadStudy()
     try { if (localStorage.getItem('sl_show_sports') === 'off') setShowSports(false) } catch {}
     try { if (localStorage.getItem('sl_show_school') === 'off') setShowSchool(false) } catch {}
-    try { const v = localStorage.getItem('sl_cal_filter'); if (v === 'school' || v === 'sports') setCalFilter(v) } catch {}
-    try { const v = localStorage.getItem('sl_week_filter'); if (v === 'school' || v === 'sports') setWeekFilter(v) } catch {}
+    try { const v = localStorage.getItem('sl_cal_filter2'); if (v === 'all' || v === 'school' || v === 'sports') setCalFilter(v) } catch {}
+    try { const v = localStorage.getItem('sl_week_filter2'); if (v === 'all' || v === 'school' || v === 'sports') setWeekFilter(v) } catch {}
     reloadRiver()
     supabase.from('idea_snooze').select('ref, until').then(({ data }) => {
       if (data) setIdeaSnooze(Object.fromEntries((data as { ref: string; until: string }[]).map(r => [r.ref, r.until])))
@@ -3012,6 +3012,7 @@ export default function Home() {
   function weekEventsFor(dayKey: string): CalendarEvent[] {
     const base = weekFilter === 'sports' ? sportsEvents.map(sportsAsCal)
       : weekFilter === 'school' ? events.filter(isSchoolEvent)
+      : weekFilter === 'events' ? events.filter(e => !isSchoolEvent(e))
       : [...events, ...sportsEvents.map(sportsAsCal)]
     return base.filter(ev => ev.date === dayKey).sort((a, b) => (a.time || '').localeCompare(b.time || ''))
   }
@@ -3022,15 +3023,16 @@ export default function Home() {
   function calEventsBig(): CalendarEvent[] {
     if (calFilter === 'sports') return sportsEvents.map(sportsAsCal)
     if (calFilter === 'school') return [...events.filter(isSchoolEvent), ...schoolAsCal()]
+    if (calFilter === 'events') return events.filter(e => !isSchoolEvent(e))
     return [...events, ...sportsEvents.map(sportsAsCal), ...schoolAsCal()]
   }
-  function setCalFilterSaved(v: 'all' | 'school' | 'sports') {
-    setCalFilter(v); try { localStorage.setItem('sl_cal_filter', v) } catch {}
+  function setCalFilterSaved(v: 'events' | 'all' | 'school' | 'sports') {
+    setCalFilter(v); try { localStorage.setItem('sl_cal_filter2', v) } catch {}
   }
   const renderCalFilter = (which: 'cal' | 'week' = 'cal') => (
     <div className="flex gap-1 shrink-0">
-      {([['all', 'All', '#7a5c5c', '#F5EDEA'], ['school', 'School', '#DB2777', '#FFE4F3'], ['sports', 'Sports', '#15803D', '#DFF5E6']] as const).map(([v, label, main, tint]) => (
-        <button key={v} onClick={() => which === 'cal' ? setCalFilterSaved(v) : (setWeekFilter(v), (() => { try { localStorage.setItem('sl_week_filter', v) } catch {} })())} className="text-[11px] px-2.5 py-1 rounded-full border whitespace-nowrap transition-colors"
+      {([['events', 'Events', '#A16207', '#FEF3C7'], ['school', 'School', '#DB2777', '#FFE4F3'], ['sports', 'Sports', '#15803D', '#DFF5E6'], ['all', 'All', '#7a5c5c', '#F5EDEA']] as const).map(([v, label, main, tint]) => (
+        <button key={v} onClick={() => which === 'cal' ? setCalFilterSaved(v) : (setWeekFilter(v), (() => { try { localStorage.setItem('sl_week_filter2', v) } catch {} })())} className="text-[11px] px-2.5 py-1 rounded-full border whitespace-nowrap transition-colors"
           style={(which === 'cal' ? calFilter : weekFilter) === v ? { backgroundColor: tint, borderColor: main, color: main, fontWeight: 600 } : { backgroundColor: '#fff', borderColor: '#f0d9d0', color: '#b8958a' }}>{label}</button>
       ))}
     </div>
@@ -3048,7 +3050,7 @@ export default function Home() {
     const r = await fetch('/api/river/inbox', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(f) })
     setSchoolSaving(false)
     if (!r.ok) { alert('Could not save, please try again.'); return }
-    setSchoolForm({}); setSchoolFormOpen(false); if (weekFilter === 'sports') { setWeekFilter('all'); try { localStorage.setItem('sl_week_filter', 'all') } catch {} } reloadRiver()
+    setSchoolForm({}); setSchoolFormOpen(false); if (weekFilter !== 'school' && weekFilter !== 'all') { setWeekFilter('school'); try { localStorage.setItem('sl_week_filter2', 'school') } catch {} } reloadRiver()
   }
   function schoolFor(dayKey: string) {
     return riverItems.filter(i => i.kind === 'school' && i.event_date === dayKey).sort((a, b) => (a.kid || '').localeCompare(b.kid || ''))
@@ -3258,7 +3260,7 @@ export default function Home() {
                         {day.getDate()}
                       </div>
                       <div className="space-y-1">
-                        {dayEvents.slice(0, 3).map(event => (
+                        {dayEvents.map(event => (
                           <div
                             key={event.id}
                             draggable={calendarView === 'month'}
@@ -3275,9 +3277,6 @@ export default function Home() {
                             </span>
                           </div>
                         ))}
-                        {dayEvents.length > 3 && (
-                          <div className="text-xs text-[#b497a1]">+{dayEvents.length - 3} more</div>
-                        )}
                       </div>
                     </div>
                   )
@@ -9063,7 +9062,7 @@ export default function Home() {
           <div className="divide-y divide-[#f5e6e0]">
             {homeWeekDays.map(day => {
               const dayEvents = weekEventsFor(day.key)
-              const daySchool = weekFilter === 'sports' ? [] : schoolFor(day.key)
+              const daySchool = weekFilter === 'school' || weekFilter === 'all' ? schoolFor(day.key) : []
               return (
                 <div key={day.key} className="flex items-start gap-3 py-2.5">
                   <div className="w-16 shrink-0 text-sm font-semibold text-[#3d2c2c] pt-0.5">{day.label}</div>
@@ -9094,7 +9093,7 @@ export default function Home() {
               )
             })}
           </div>
-          {weekFilter !== 'sports' && (() => {
+          {(weekFilter === 'school' || weekFilter === 'all') && (() => {
             const it = riverItems.find(i => i.id === schoolOpenId)
             if (!it) return null
             const k = homeColor(it.kid || '')
