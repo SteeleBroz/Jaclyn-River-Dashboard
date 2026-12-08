@@ -354,13 +354,15 @@ export default function Home() {
   const [iowLaterOpen, setIowLaterOpen] = useState(false)
   const [iowShowAll, setIowShowAll] = useState(false)
   const [iowOpen, setIowOpen] = useState(false)
-  type RiverItem = { id: string; subject: string; sender: string | null; summary: string | null; action: string | null; due_date: string | null; gmail_url: string | null; mailbox: string | null; received_at: string | null; done: boolean; created_at: string; kind: string | null; priority: string | null; event_date: string | null; folder: string | null; move_to: string | null; unsubscribe?: boolean; unsubscribe_applied_at?: string | null; event_time?: string | null; location?: string | null; bring?: string | null; sign_by?: string | null; sports?: Record<string, string> | null }
+  type RiverItem = { id: string; subject: string; sender: string | null; summary: string | null; action: string | null; due_date: string | null; gmail_url: string | null; mailbox: string | null; received_at: string | null; done: boolean; created_at: string; kind: string | null; priority: string | null; event_date: string | null; folder: string | null; move_to: string | null; unsubscribe?: boolean; unsubscribe_applied_at?: string | null; event_time?: string | null; location?: string | null; bring?: string | null; sign_by?: string | null; sports?: Record<string, string> | null; kid?: string | null }
   const [riverFolders, setRiverFolders] = useState<string[]>([])
   const [riverView, setRiverView] = useState<'coming' | 'sorted' | null>(null)
   const [riverDoneOpen, setRiverDoneOpen] = useState(false)
   type SportsEv = { id: number; backend_id: string; child_name: string | null; sport: string | null; team_name: string | null; event_type: string | null; event_date: string; event_time: string | null; time_to_arrive?: string | null; location?: string | null; field_court?: string | null; uniform?: string | null; game_details?: string | null; game_1_time?: string | null; game_2_time?: string | null; game_3_time?: string | null; event_link?: string | null; hotel_link?: string | null; chaperone?: string | null }
   const [sportsEvents, setSportsEvents] = useState<SportsEv[]>([])
   const [showSports, setShowSports] = useState(true)
+  const [showSchool, setShowSchool] = useState(true)
+  const [schoolOpenId, setSchoolOpenId] = useState<string | null>(null)
   const [sportsDetail, setSportsDetail] = useState<SportsEv | null>(null)
   const [sportsFormOpen, setSportsFormOpen] = useState(false)
   const [sportsForm, setSportsForm] = useState<Record<string, string>>({})
@@ -838,6 +840,7 @@ export default function Home() {
     loadSports()
     loadStudy()
     try { if (localStorage.getItem('sl_show_sports') === 'off') setShowSports(false) } catch {}
+    try { if (localStorage.getItem('sl_show_school') === 'off') setShowSchool(false) } catch {}
     fetch('/api/river/inbox', { cache: 'no-store' }).then(r => r.ok ? r.json() : { items: [] }).then(d => { setRiverItems(d.items || []); setRiverFolders(d.folders || []); setRiverLoaded(true) }).catch(() => setRiverLoaded(true))
     supabase.from('idea_snooze').select('ref, until').then(({ data }) => {
       if (data) setIdeaSnooze(Object.fromEntries((data as { ref: string; until: string }[]).map(r => [r.ref, r.until])))
@@ -2911,7 +2914,7 @@ export default function Home() {
     const inp = 'w-full min-w-0 text-sm border border-[#dcd6f5] rounded-lg px-2.5 py-1.5 bg-white text-[#3d2c2c] outline-none focus:border-[#6D28D9]'
     const step = 'text-[13px] font-semibold text-[#3d2c2c]'
     return (
-      <div className="bg-[#fffdf9] rounded-3xl p-5 border border-[#f0d9d0]">
+      <div id="study-guides" className="bg-[#fffdf9] rounded-3xl p-5 border border-[#f0d9d0] scroll-mt-4">
         <div className="flex items-baseline justify-between gap-2">
           <div className="text-xs uppercase tracking-[0.2em] font-semibold text-[#7a5c5c]">Study guides</div>
           <button onClick={() => { setFfOpen(v => !v); setFfPosted(''); setFfErrors([]) }} className="text-[11px] px-2.5 py-0.5 rounded-full bg-white border border-[#dcd6f5] text-[#6D28D9] hover:bg-[#f6f3ff] whitespace-nowrap">{ffOpen ? 'Close' : '+ Add a study guide'}</button>
@@ -2987,6 +2990,12 @@ export default function Home() {
   }
   function calEventsAll(): CalendarEvent[] {
     return showSports ? [...events, ...sportsEvents.map(sportsAsCal)] : events
+  }
+  function schoolFor(dayKey: string) {
+    return riverItems.filter(i => i.kind === 'school' && i.event_date === dayKey).sort((a, b) => (a.kid || '').localeCompare(b.kid || ''))
+  }
+  function toggleSchool() {
+    setShowSchool(v => { const n = !v; try { localStorage.setItem('sl_show_school', n ? 'on' : 'off') } catch {} ; return n })
   }
   function toggleSports() {
     setShowSports(v => { const n = !v; try { localStorage.setItem('sl_show_sports', n ? 'on' : 'off') } catch {} ; return n })
@@ -8983,13 +8992,20 @@ export default function Home() {
               </div>
             )}
           </div>
+          <div className="order-7 md:order-none">{renderIdeaOfWeek()}</div>
         </div>
         <div className="contents md:block md:space-y-4">
         {/* This week */}
         <div className="order-6 md:order-none bg-[#fffdf9] rounded-3xl p-5 border border-[#f0d9d0]">
           <div className="flex items-baseline justify-between mb-2">
             <div className="text-xs uppercase tracking-[0.2em] font-semibold text-[#7a5c5c]">This week</div>
-            {renderSportsToggle()}
+            <div className="flex items-center gap-1.5">
+              <button onClick={toggleSchool} title={showSchool ? 'Hide school' : 'Show school'}
+                className={`text-[11px] px-2.5 py-1 rounded-full border whitespace-nowrap shrink-0 transition-colors ${showSchool ? 'bg-[#FFE4F3] border-[#DB2777] text-[#DB2777]' : 'bg-white border-[#f0d9d0] text-[#b8958a]'}`}>
+                School {showSchool ? 'on' : 'off'}
+              </button>
+              {renderSportsToggle()}
+            </div>
           </div>
           <div className="divide-y divide-[#f5e6e0]">
             {homeWeekDays.map(day => {
@@ -8998,7 +9014,17 @@ export default function Home() {
                 <div key={day.key} className="flex items-start gap-3 py-2.5">
                   <div className="w-16 shrink-0 text-sm font-semibold text-[#3d2c2c] pt-0.5">{day.label}</div>
                   <div className="flex-1 flex flex-wrap gap-1.5 min-w-0">
-                    {dayEvents.length === 0 && <span className="text-xs text-[#d8c2ba] pt-1">nothing planned</span>}
+                    {dayEvents.length === 0 && !(showSchool && schoolFor(day.key).length) && <span className="text-xs text-[#d8c2ba] pt-1">nothing planned</span>}
+                    {showSchool && schoolFor(day.key).map(it => {
+                      const k = homeColor(it.kid || '')
+                      return (
+                        <span key={it.id} onClick={() => setSchoolOpenId(schoolOpenId === it.id ? null : it.id)}
+                          className={`text-xs px-2.5 py-1 rounded-lg font-medium break-words cursor-pointer border ${it.done ? 'line-through opacity-50' : ''} ${schoolOpenId === it.id ? 'border-[#DB2777]' : 'border-transparent'}`}
+                          style={{ backgroundColor: HOME_COLORS.SCHOOL.tint, color: HOME_COLORS.SCHOOL.main }}>
+                          {it.kid && <span className="font-semibold" style={{ color: k.main }}>{k.label}, </span>}{it.subject}
+                        </span>
+                      )
+                    })}
                     {dayEvents.map(ev => {
                       const c = homeColor(ev.folder)
                       const t = homeEventTime(ev.time)
@@ -9013,6 +9039,30 @@ export default function Home() {
               )
             })}
           </div>
+          {showSchool && (() => {
+            const it = riverItems.find(i => i.id === schoolOpenId)
+            if (!it) return null
+            const k = homeColor(it.kid || '')
+            const learner = ffData.learners.find(l => l.name.toLowerCase() === (it.kid || '').toLowerCase())
+            return (
+              <div className="mt-2 rounded-xl border border-[#f5c2dd] bg-[#FFF5FA] p-3">
+                <div className="flex items-start gap-2">
+                  <div className="flex-1 min-w-0">
+                    <div className="text-sm font-semibold text-[#3d2c2c] break-words">{it.kid && <span style={{ color: k.main }}>{k.label}, </span>}{it.subject}</div>
+                    <div className="text-xs text-[#DB2777] mt-0.5">{it.event_date ? riverDayLabel(it.event_date) : ''}</div>
+                  </div>
+                  <button onClick={() => setSchoolOpenId(null)} className="text-sm text-[#c9aea5] hover:text-[#3d2c2c]">×</button>
+                </div>
+                {it.summary && <div className="text-sm text-[#7a5c5c] mt-1 break-words">{it.summary}</div>}
+                {it.bring && <div className="text-sm text-[#7a5c5c] mt-0.5 break-words">🎒 {it.bring}</div>}
+                <div className="flex flex-wrap gap-2 mt-2">
+                  <button onClick={() => setRiverDone(it, !it.done)} className="text-xs px-3 py-1.5 rounded-lg bg-[#DB2777] text-white font-medium hover:bg-[#BE185D]">{it.done ? 'Undo' : 'Handled'}</button>
+                  {learner && !it.done && <button onClick={() => { setFfForm(prev => ({ ...prev, learner_id: learner.id, test_date: it.event_date || '' })); setFfOpen(true); setFfPosted(''); setTimeout(() => document.getElementById('study-guides')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50) }} className="text-xs px-3 py-1.5 rounded-lg bg-white border border-[#dcd6f5] text-[#6D28D9]">Add study guide</button>}
+                  {it.gmail_url && <a href={riverEmailLink(it)} target="_blank" rel="noopener noreferrer" className="text-xs px-3 py-1.5 rounded-lg bg-white border border-[#f0d9d0] text-[#7a5c5c]">Open email</a>}
+                </div>
+              </div>
+            )
+          })()}
           <div className="flex flex-wrap gap-1.5 mt-3">
             {['STRYKER', 'MAVERICK', 'CANNON', 'MISSILE', 'FAMILY', 'SCHOOL'].map(k => (
               <span key={k} className="text-[11px] px-2.5 py-0.5 rounded-lg font-medium" style={{ backgroundColor: HOME_COLORS[k].tint, color: HOME_COLORS[k].main }}>{HOME_COLORS[k].label}</span>
@@ -9020,7 +9070,6 @@ export default function Home() {
           </div>
         </div>
         <div className="order-5 md:order-none space-y-4">{renderFromRiver()}{renderStudyGuides()}</div>
-        <div className="order-7 md:order-none">{renderIdeaOfWeek()}</div>
         </div>
       </div>
     </div>
