@@ -345,6 +345,7 @@ export default function Home() {
   const [myOverId, setMyOverId] = useState<string | null>(null)
   const [myListShowAll, setMyListShowAll] = useState(false)
   const [myWorkingOpen, setMyWorkingOpen] = useState(true)
+  const [myLaterOpen, setMyLaterOpen] = useState(false)
   const [top3Over, setTop3Over] = useState(false)
   const [ideasOpenCat, setIdeasOpenCat] = useState<string | null>(null)
   const [ideaSnooze, setIdeaSnooze] = useState<Record<string, string>>({})
@@ -8532,6 +8533,8 @@ export default function Home() {
   const myListOf = (key: string) => myList.filter(i => !i.done && !i.top_rank && (i.list_key || 'todo') === key).sort((a, b) => a.sort_order - b.sort_order)
   const myOpen = myListOf('todo')
   const myWorking = myListOf('working')
+  const myLater = myListOf('later')
+  const moveMyToList = (item: MyListItem, key: string) => { const others = myListOf(key); updateMyItem(item.id, { list_key: key, top_rank: null, sort_order: others.length ? Math.max(...others.map(o => o.sort_order)) + 1 : 0 }) }
   const myTop3 = myList.filter(i => !i.done && i.top_rank).sort((a, b) => (a.top_rank || 0) - (b.top_rank || 0))
   const addToTop3 = (id: string) => {
     if (myTop3.length >= 3 || myTop3.some(t => t.id === id)) return
@@ -8656,10 +8659,14 @@ export default function Home() {
           </div>
         )}
       </div>
-      {!item.done && (
-        <button onClick={() => { const key = (item.list_key || 'todo') === 'todo' ? 'working' : 'todo'; const others = myListOf(key); updateMyItem(item.id, { list_key: key, sort_order: others.length ? Math.max(...others.map(o => o.sort_order)) + 1 : 0 }) }}
-          title={(item.list_key || 'todo') === 'todo' ? 'Move to Working on' : 'Move to My list'}
-          className="text-[11px] text-[#c9aea5] hover:text-[#3d2c2c] shrink-0 pt-0.5">{(item.list_key || 'todo') === 'todo' ? '↓' : '↑'}</button>
+      {!item.done && (item.list_key || 'todo') === 'todo' && (
+        <button onClick={() => moveMyToList(item, 'working')} title="Move to Working on" className="text-[11px] text-[#c9aea5] hover:text-[#3d2c2c] shrink-0 pt-0.5">↓</button>
+      )}
+      {!item.done && (item.list_key || 'todo') !== 'todo' && (
+        <button onClick={() => moveMyToList(item, 'todo')} title="Move to My list" className="text-[11px] text-[#c9aea5] hover:text-[#3d2c2c] shrink-0 pt-0.5">↑</button>
+      )}
+      {!item.done && (item.list_key || 'todo') !== 'later' && (
+        <button onClick={() => moveMyToList(item, 'later')} title="Move to Later" className="text-[11px] text-[#c9aea5] hover:text-[#3d2c2c] shrink-0 pt-0.5">⏳</button>
       )}
       {!item.done && myTop3.length < 3 && (
         <button onClick={() => addToTop3(item.id)} title="Add to today's top 3"
@@ -8693,7 +8700,6 @@ export default function Home() {
   })()
   const homeEventTime = (t?: string) => !t ? '' : formatEventTime(t)
   const renderHomeView = () => {
-    const visibleOpen = myListShowAll ? myOpen : myOpen.slice(0, 6)
     const todayLabel = new Date().toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric', timeZone: 'America/New_York' })
     return (
     <div className="space-y-4">
@@ -8756,13 +8762,8 @@ export default function Home() {
             </div>
             <div className="space-y-0.5 divide-y divide-[#f8ece7]">
               {myOpen.length === 0 && <p className="text-sm text-[#b8958a] italic px-2 py-3">All clear.</p>}
-              {visibleOpen.map(item => renderMyRow(item, myOpen.indexOf(item)))}
+              {myOpen.map((item, idx) => renderMyRow(item, idx))}
             </div>
-            {myOpen.length > 6 && (
-              <button onClick={() => setMyListShowAll(v => !v)} className="mt-2 px-2 text-sm text-[#b8958a] hover:text-[#3d2c2c]">
-                {myListShowAll ? 'Show less' : `Show ${myOpen.length - 6} more`}
-              </button>
-            )}
             {myDone.length > 0 && (
               <div className="mt-3 pt-3 border-t border-[#f5e6e0]">
                 <button onClick={() => setMyListShowDone(v => !v)} className="text-xs text-[#b8958a] hover:text-[#3d2c2c]">
@@ -8784,6 +8785,21 @@ export default function Home() {
               <div className="mt-3 space-y-0.5 divide-y divide-[#f8ece7]">
                 {myWorking.length === 0 && <p className="text-sm text-[#b8958a] italic px-2 py-3">Nothing here yet. Tap ↓ on a to-do to move it here.</p>}
                 {myWorking.map((item, idx) => renderMyRow(item, idx))}
+              </div>
+            )}
+          </div>
+          {/* Later */}
+          <div className="bg-[#fffdf9] rounded-3xl p-5 border border-[#f0d9d0]"
+            onDragOver={e => { if (myDragId && myLater.length === 0) e.preventDefault() }}
+            onDrop={e => { e.preventDefault(); if (myDragId && myLater.length === 0) { updateMyItem(myDragId, { list_key: 'later', top_rank: null, sort_order: 0 }) } setMyDragId(null); setMyOverId(null) }}>
+            <button onClick={() => setMyLaterOpen(v => !v)} className="w-full flex items-baseline justify-between">
+              <span className="text-xs uppercase tracking-[0.2em] font-semibold text-[#7a5c5c]">{myLaterOpen ? '▾' : '▸'} Later</span>
+              <span className="text-xs text-[#b8958a] shrink-0">{myLater.length} for later</span>
+            </button>
+            {myLaterOpen && (
+              <div className="mt-3 space-y-0.5 divide-y divide-[#f8ece7]">
+                {myLater.length === 0 && <p className="text-sm text-[#b8958a] italic px-2 py-3">Nothing here yet. Tap ⏳ on a to-do to save it for later.</p>}
+                {myLater.map((item, idx) => renderMyRow(item, idx))}
               </div>
             )}
           </div>
