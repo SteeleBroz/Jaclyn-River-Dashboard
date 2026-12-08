@@ -3087,8 +3087,10 @@ export default function Home() {
 
   const getEventsForDate = (date: Date) => {
     const dateStr = date.toISOString().split('T')[0]
-    return calEventsBig().filter(event => event.date === dateStr)
+    return calEventsBig().filter(event => event.date === dateStr).sort((a, b) => (a.time || '').localeCompare(b.time || ''))
   }
+  // Calendar chips show 9:30 instead of 9:30 AM, order still follows the real time
+  const shortTime = (t: string) => formatEventTime(t).replace(/\s?[AP]\.?M\.?$/i, '')
 
   const getFolderColor = (folderName: string) => {
     // Kids match the Sports Schedule app, Family (PERSONAL) is yellow, School is pink
@@ -3283,7 +3285,7 @@ export default function Home() {
                             title={calendarView === 'month' ? 'Drag to reschedule or click to edit' : 'Click to edit'}
                           >
                             <span className={isPastEvent(event) ? 'line-through text-[#a68592] opacity-60' : ''}>
-                              {event.time && `${formatEventTime(event.time)} `}{evLabel(event)}
+                              {event.time && `${shortTime(event.time)} `}{evLabel(event)}
                             </span>
                           </div>
                         ))}
@@ -3317,7 +3319,7 @@ export default function Home() {
                             onClick={() => editEvent(event)}
                           >
                             <span className={isPastEvent(event) ? 'line-through text-[#a68592] opacity-60' : ''}>
-                              {event.time && `${formatEventTime(event.time)} `}{evLabel(event)}
+                              {event.time && `${shortTime(event.time)} `}{evLabel(event)}
                             </span>
                           </div>
                         ))}
@@ -8953,7 +8955,7 @@ export default function Home() {
     }
     return days
   })()
-  const homeEventTime = (t?: string) => !t ? '' : formatEventTime(t)
+  const homeEventTime = (t?: string) => !t ? '' : shortTime(t)
   const renderHomeView = () => {
     const todayLabel = new Date().toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric', timeZone: 'America/New_York' })
     return (
