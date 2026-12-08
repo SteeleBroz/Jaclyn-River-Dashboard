@@ -42,3 +42,19 @@ export async function PATCH(req: NextRequest) {
   if (error) return NextResponse.json({ error: error.message }, { status: 500 })
   return NextResponse.json({ ok: true })
 }
+
+// Add a school test or due date by hand (kind 'school' only).
+export async function POST(req: NextRequest) {
+  const b = await req.json().catch(() => ({}))
+  const subject = String(b?.subject || '').trim()
+  const date = String(b?.event_date || '').trim()
+  if (!subject || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return NextResponse.json({ error: 'Needs what and a date' }, { status: 400 })
+  const p = {
+    kind: 'school', action: 'fyi', subject, event_date: date,
+    kid: String(b?.kid || '').trim() || null, summary: String(b?.summary || '').trim() || null, bring: String(b?.bring || '').trim() || null,
+    sender: 'Added by you', external_id: `manual-school-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+  }
+  const { data, error } = await supabase.rpc('river_add', { p_secret: dbSecret(), p })
+  if (error) return NextResponse.json({ error: error.message }, { status: 500 })
+  return NextResponse.json({ ok: true, id: data })
+}

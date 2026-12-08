@@ -363,6 +363,9 @@ export default function Home() {
   const [showSports, setShowSports] = useState(true)
   const [showSchool, setShowSchool] = useState(true)
   const [schoolOpenId, setSchoolOpenId] = useState<string | null>(null)
+  const [schoolFormOpen, setSchoolFormOpen] = useState(false)
+  const [schoolForm, setSchoolForm] = useState<Record<string, string>>({})
+  const [schoolSaving, setSchoolSaving] = useState(false)
   const [sportsDetail, setSportsDetail] = useState<SportsEv | null>(null)
   const [sportsFormOpen, setSportsFormOpen] = useState(false)
   const [sportsForm, setSportsForm] = useState<Record<string, string>>({})
@@ -841,7 +844,7 @@ export default function Home() {
     loadStudy()
     try { if (localStorage.getItem('sl_show_sports') === 'off') setShowSports(false) } catch {}
     try { if (localStorage.getItem('sl_show_school') === 'off') setShowSchool(false) } catch {}
-    fetch('/api/river/inbox', { cache: 'no-store' }).then(r => r.ok ? r.json() : { items: [] }).then(d => { setRiverItems(d.items || []); setRiverFolders(d.folders || []); setRiverLoaded(true) }).catch(() => setRiverLoaded(true))
+    reloadRiver()
     supabase.from('idea_snooze').select('ref, until').then(({ data }) => {
       if (data) setIdeaSnooze(Object.fromEntries((data as { ref: string; until: string }[]).map(r => [r.ref, r.until])))
     })
@@ -2990,6 +2993,18 @@ export default function Home() {
   }
   function calEventsAll(): CalendarEvent[] {
     return showSports ? [...events, ...sportsEvents.map(sportsAsCal)] : events
+  }
+  function reloadRiver() {
+    fetch('/api/river/inbox', { cache: 'no-store' }).then(r => r.ok ? r.json() : { items: [] }).then(d => { setRiverItems(d.items || []); setRiverFolders(d.folders || []); setRiverLoaded(true) }).catch(() => setRiverLoaded(true))
+  }
+  async function saveSchool() {
+    const f = schoolForm
+    if (!f.subject?.trim() || !f.event_date) { alert('Add what it is and the date.'); return }
+    setSchoolSaving(true)
+    const r = await fetch('/api/river/inbox', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(f) })
+    setSchoolSaving(false)
+    if (!r.ok) { alert('Could not save, please try again.'); return }
+    setSchoolForm({}); setSchoolFormOpen(false); if (!showSchool) toggleSchool(); reloadRiver()
   }
   function schoolFor(dayKey: string) {
     return riverItems.filter(i => i.kind === 'school' && i.event_date === dayKey).sort((a, b) => (a.kid || '').localeCompare(b.kid || ''))
@@ -9059,6 +9074,32 @@ export default function Home() {
                   <button onClick={() => setRiverDone(it, !it.done)} className="text-xs px-3 py-1.5 rounded-lg bg-[#DB2777] text-white font-medium hover:bg-[#BE185D]">{it.done ? 'Undo' : 'Handled'}</button>
                   {learner && !it.done && <button onClick={() => { setFfForm(prev => ({ ...prev, learner_id: learner.id, test_date: it.event_date || '' })); setFfOpen(true); setFfPosted(''); setTimeout(() => document.getElementById('study-guides')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50) }} className="text-xs px-3 py-1.5 rounded-lg bg-white border border-[#dcd6f5] text-[#6D28D9]">Add study guide</button>}
                   {it.gmail_url && <a href={riverEmailLink(it)} target="_blank" rel="noopener noreferrer" className="text-xs px-3 py-1.5 rounded-lg bg-white border border-[#f0d9d0] text-[#7a5c5c]">Open email</a>}
+                  <button onClick={() => { setSchoolOpenId(null); hideRiverItem(it) }} className="text-xs px-3 py-1.5 rounded-lg bg-white border border-[#f0d9d0] text-[#b8958a] hover:text-[#B42318] ml-auto">Delete</button>
+                </div>
+              </div>
+            )
+          })()}
+          {schoolFormOpen && (() => {
+            const f = schoolForm
+            const set = (k: string, v: string) => setSchoolForm(prev => ({ ...prev, [k]: v }))
+            const inp = 'w-full min-w-0 text-sm border border-[#f5c2dd] rounded-lg px-2.5 py-1.5 bg-white text-[#3d2c2c] outline-none focus:border-[#DB2777]'
+            return (
+              <div className="mt-2 rounded-xl border border-[#f5c2dd] bg-[#FFF5FA] p-3 space-y-2">
+                <div className="flex flex-wrap gap-1.5">
+                  {['Maverick', 'Cannon', 'Missile', 'Stryker'].map(n => {
+                    const c = homeColor(n), on = f.kid === n
+                    return <button key={n} onClick={() => set('kid', on ? '' : n)} className="text-xs px-3 py-1 rounded-full border font-medium" style={on ? { backgroundColor: c.main, borderColor: c.main, color: '#fff' } : { borderColor: c.main, color: c.main, backgroundColor: '#fff' }}>{n}</button>
+                  })}
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <input value={f.subject || ''} onChange={e => set('subject', e.target.value)} placeholder="What, like Spelling test" className={`${inp} col-span-2`} />
+                  <input type="date" value={f.event_date || ''} onChange={e => set('event_date', e.target.value)} className={inp} />
+                  <input value={f.bring || ''} onChange={e => set('bring', e.target.value)} placeholder="Bring or sign" className={inp} />
+                  <input value={f.summary || ''} onChange={e => set('summary', e.target.value)} placeholder="Notes, like what to study" className={`${inp} col-span-2`} />
+                </div>
+                <div className="flex gap-2">
+                  <button disabled={schoolSaving} onClick={saveSchool} className="flex-1 text-sm py-2 rounded-xl bg-[#DB2777] text-white font-medium hover:bg-[#BE185D] disabled:opacity-50">{schoolSaving ? 'Saving...' : 'Save'}</button>
+                  <button onClick={() => { setSchoolFormOpen(false); setSchoolForm({}) }} className="text-sm px-4 py-2 rounded-xl bg-white border border-[#f0d9d0] text-[#7a5c5c]">Cancel</button>
                 </div>
               </div>
             )
@@ -9067,6 +9108,7 @@ export default function Home() {
             {['STRYKER', 'MAVERICK', 'CANNON', 'MISSILE', 'FAMILY', 'SCHOOL'].map(k => (
               <span key={k} className="text-[11px] px-2.5 py-0.5 rounded-lg font-medium" style={{ backgroundColor: HOME_COLORS[k].tint, color: HOME_COLORS[k].main }}>{HOME_COLORS[k].label}</span>
             ))}
+            {!schoolFormOpen && <button onClick={() => { setSchoolFormOpen(true); setSchoolOpenId(null) }} className="text-[11px] px-2.5 py-0.5 rounded-full bg-white border border-[#DB2777] text-[#DB2777] hover:bg-[#FFF5FA] ml-auto whitespace-nowrap">+ Add school</button>}
           </div>
         </div>
         <div className="order-5 md:order-none space-y-4">{renderFromRiver()}{renderStudyGuides()}</div>
