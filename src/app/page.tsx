@@ -346,6 +346,7 @@ export default function Home() {
   const [myListShowAll, setMyListShowAll] = useState(false)
   const [myWorkingOpen, setMyWorkingOpen] = useState(true)
   const [myLaterOpen, setMyLaterOpen] = useState(false)
+  const [myAddText, setMyAddText] = useState<Record<string, string>>({})
   const [top3Over, setTop3Over] = useState(false)
   const [ideasOpenCat, setIdeasOpenCat] = useState<string | null>(null)
   const [ideaSnooze, setIdeaSnooze] = useState<Record<string, string>>({})
@@ -8591,6 +8592,22 @@ export default function Home() {
     if (from < 0 || to < 0) return
     const [m] = arr.splice(from, 1); arr.splice(to, 0, m); saveMyOrder(arr)
   }
+  const addMyItemTo = async (key: string) => {
+    const title = (myAddText[key] || '').trim(); if (!title) return
+    setMyAddText(prev => ({ ...prev, [key]: '' }))
+    const arr = myListOf(key)
+    const minOrder = arr.length ? Math.min(...arr.map(i => i.sort_order)) - 1 : 0
+    const { data, error } = await supabase.from('my_list').insert({ title, sort_order: minOrder, source: 'me', list_key: key }).select().single()
+    if (error || !data) { alert('Could not save, please try again.'); setMyAddText(prev => ({ ...prev, [key]: title })); return }
+    setMyList(prev => [...prev, data as MyListItem])
+  }
+  const renderMyAdd = (key: string, placeholder: string) => (
+    <div className="flex gap-2 mt-3">
+      <input value={myAddText[key] || ''} onChange={e => setMyAddText(prev => ({ ...prev, [key]: e.target.value }))} onKeyDown={e => { if (e.key === 'Enter') addMyItemTo(key) }}
+        placeholder={placeholder} className="flex-1 min-w-0 text-sm border border-[#f0d9d0] rounded-xl px-3 py-2 bg-white text-[#3d2c2c] outline-none focus:border-[#e8917a]" />
+      {(myAddText[key] || '').trim() && <button onClick={() => addMyItemTo(key)} className="px-4 py-2 rounded-xl bg-[#e8917a] text-white text-sm font-medium hover:bg-[#d4745d] transition-colors">Add</button>}
+    </div>
+  )
   const addMyItem = async () => {
     const title = myListNew.trim(); if (!title) return
     setMyListNew('')
@@ -8773,21 +8790,6 @@ export default function Home() {
               </div>
             )}
           </div>
-          {/* Working on */}
-          <div className="bg-[#fffdf9] rounded-3xl p-5 border border-[#f0d9d0]"
-            onDragOver={e => { if (myDragId && myWorking.length === 0) e.preventDefault() }}
-            onDrop={e => { e.preventDefault(); if (myDragId && myWorking.length === 0) { updateMyItem(myDragId, { list_key: 'working', top_rank: null, sort_order: 0 }) } setMyDragId(null); setMyOverId(null) }}>
-            <button onClick={() => setMyWorkingOpen(v => !v)} className="w-full flex items-baseline justify-between">
-              <span className="text-xs uppercase tracking-[0.2em] font-semibold text-[#7a5c5c]">{myWorkingOpen ? '▾' : '▸'} Working on</span>
-              <span className="text-xs text-[#b8958a] shrink-0">{myWorking.length} in progress</span>
-            </button>
-            {myWorkingOpen && (
-              <div className="mt-3 space-y-0.5 divide-y divide-[#f8ece7]">
-                {myWorking.length === 0 && <p className="text-sm text-[#b8958a] italic px-2 py-3">Nothing here yet. Tap ↓ on a to-do to move it here.</p>}
-                {myWorking.map((item, idx) => renderMyRow(item, idx))}
-              </div>
-            )}
-          </div>
           {/* Later */}
           <div className="bg-[#fffdf9] rounded-3xl p-5 border border-[#f0d9d0]"
             onDragOver={e => { if (myDragId && myLater.length === 0) e.preventDefault() }}
@@ -8796,10 +8798,27 @@ export default function Home() {
               <span className="text-xs uppercase tracking-[0.2em] font-semibold text-[#7a5c5c]">{myLaterOpen ? '▾' : '▸'} Later</span>
               <span className="text-xs text-[#b8958a] shrink-0">{myLater.length} for later</span>
             </button>
+            {myLaterOpen && renderMyAdd('later', '+ Add something for later')}
             {myLaterOpen && (
               <div className="mt-3 space-y-0.5 divide-y divide-[#f8ece7]">
                 {myLater.length === 0 && <p className="text-sm text-[#b8958a] italic px-2 py-3">Nothing here yet. Tap ⏳ on a to-do to save it for later.</p>}
                 {myLater.map((item, idx) => renderMyRow(item, idx))}
+              </div>
+            )}
+          </div>
+          {/* Working on */}
+          <div className="bg-[#fffdf9] rounded-3xl p-5 border border-[#f0d9d0]"
+            onDragOver={e => { if (myDragId && myWorking.length === 0) e.preventDefault() }}
+            onDrop={e => { e.preventDefault(); if (myDragId && myWorking.length === 0) { updateMyItem(myDragId, { list_key: 'working', top_rank: null, sort_order: 0 }) } setMyDragId(null); setMyOverId(null) }}>
+            <button onClick={() => setMyWorkingOpen(v => !v)} className="w-full flex items-baseline justify-between">
+              <span className="text-xs uppercase tracking-[0.2em] font-semibold text-[#7a5c5c]">{myWorkingOpen ? '▾' : '▸'} Working on</span>
+              <span className="text-xs text-[#b8958a] shrink-0">{myWorking.length} in progress</span>
+            </button>
+            {myWorkingOpen && renderMyAdd('working', '+ Add to Working on')}
+            {myWorkingOpen && (
+              <div className="mt-3 space-y-0.5 divide-y divide-[#f8ece7]">
+                {myWorking.length === 0 && <p className="text-sm text-[#b8958a] italic px-2 py-3">Nothing here yet. Tap ↓ on a to-do to move it here.</p>}
+                {myWorking.map((item, idx) => renderMyRow(item, idx))}
               </div>
             )}
           </div>
