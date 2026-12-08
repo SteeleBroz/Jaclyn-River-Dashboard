@@ -354,7 +354,6 @@ export default function Home() {
   type RiverItem = { id: string; subject: string; sender: string | null; summary: string | null; action: string | null; due_date: string | null; gmail_url: string | null; mailbox: string | null; received_at: string | null; done: boolean; created_at: string; kind: string | null; priority: string | null; event_date: string | null; folder: string | null; move_to: string | null; unsubscribe?: boolean; unsubscribe_applied_at?: string | null; event_time?: string | null; location?: string | null; bring?: string | null; sign_by?: string | null }
   const [riverFolders, setRiverFolders] = useState<string[]>([])
   const [riverView, setRiverView] = useState<'coming' | 'sorted' | null>(null)
-  const [riverSkipOpen, setRiverSkipOpen] = useState(false)
   const [riverDoneOpen, setRiverDoneOpen] = useState(false)
   const [riverOpenId, setRiverOpenId] = useState<string | null>(null)
   const [riverItems, setRiverItems] = useState<RiverItem[]>([])
@@ -8926,8 +8925,8 @@ export default function Home() {
     const evDate = (i: RiverItem) => i.event_date || i.due_date || ''
     const byDate = (a: RiverItem, b: RiverItem) => (evDate(a) || '9999').localeCompare(evDate(b) || '9999') || (a.event_time || '').localeCompare(b.event_time || '')
     const allComing = riverItems.filter(i => i.kind === 'coming_up' && (!evDate(i) || dayDiff(evDate(i)) >= 0)).sort(byDate)
-    const soon = allComing.filter(i => !i.done && evDate(i) && dayDiff(evDate(i)) <= 14)
-    const skipped = allComing.filter(i => i.done && evDate(i) && dayDiff(evDate(i)) <= 14)
+    const soon = allComing.filter(i => evDate(i) && dayDiff(evDate(i)) <= 14)
+    const soonActive = soon.filter(i => !i.done).length
     const coming = allComing.filter(i => !i.done && (!evDate(i) || dayDiff(evDate(i)) > 14))
     const SOON_GROUPS = [
       { label: 'Today', test: (n: number) => n === 0 },
@@ -8950,9 +8949,12 @@ export default function Home() {
           <div className={`flex-1 min-w-0 ${off ? 'opacity-60' : ''}`}>
             <div className="flex flex-wrap items-center gap-1.5">
               {when && <span className="text-[11px] px-2 py-0.5 rounded-lg font-semibold bg-[#E3EEFF] text-[#1D4ED8]">{when}</span>}
-              <span className={`text-sm font-semibold break-words ${off ? 'line-through text-[#b8958a]' : 'text-[#3d2c2c]'}`}>{i.subject}</span>
+              {off
+                ? <button onClick={() => setRiverOpenId(riverOpenId === i.id ? null : i.id)} className="text-left text-sm font-semibold break-words line-through text-[#b8958a] hover:text-[#7a5c5c]">{riverOpenId === i.id ? '▾' : '▸'} {i.subject}</button>
+                : <span className="text-sm font-semibold break-words text-[#3d2c2c]">{i.subject}</span>}
+              {off && <span className="text-[10px] px-1.5 py-0.5 rounded bg-[#f1ece9] text-[#7a5c5c]">not going</span>}
             </div>
-            {!off && (
+            {(!off || riverOpenId === i.id) && (
               <div className="mt-1 space-y-0.5 text-sm text-[#7a5c5c] break-words">
                 {i.location && <div>📍 {i.location}</div>}
                 {i.bring && <div>🎒 {i.bring}</div>}
@@ -9022,8 +9024,8 @@ export default function Home() {
         )}
         <div className="mt-4 rounded-2xl border-l-4 pl-3 pr-1 pb-1" style={{ borderLeftColor: '#1D4ED8', backgroundColor: '#E3EEFF66' }}>
           <div className="flex items-baseline justify-between pt-2 pr-2">
-            <div className="text-[11px] uppercase tracking-[0.15em] font-semibold text-[#1D4ED8]">Next 2 weeks ({soon.length})</div>
-            <span className="text-[10px] text-[#b8958a]">tick if you're not going</span>
+            <div className="text-[11px] uppercase tracking-[0.15em] font-semibold text-[#1D4ED8]">Next 2 weeks ({soonActive})</div>
+            <span className="text-[10px] text-[#b8958a]">tick if you're not going, it stays crossed out</span>
           </div>
           {soon.length === 0 ? <p className="text-sm text-[#b8958a] italic py-2">Nothing on the calendar from email yet.</p>
             : SOON_GROUPS.map(g => {
@@ -9032,16 +9034,10 @@ export default function Home() {
               return (
                 <div key={g.label} className="mt-1">
                   <div className="text-[11px] font-semibold text-[#7a5c5c] pt-1">{g.label}</div>
-                  <div className="divide-y divide-[#f5e6e0]">{list.map(i => soonRow(i, false))}</div>
+                  <div className="divide-y divide-[#f5e6e0]">{list.map(i => soonRow(i, !!i.done))}</div>
                 </div>
               )
             })}
-          {skipped.length > 0 && (
-            <div className="mt-2 border-t border-[#dbe5f5] pt-1">
-              <button onClick={() => setRiverSkipOpen(v => !v)} className="text-[11px] font-semibold text-[#7a5c5c] py-1 hover:text-[#3d2c2c]">{riverSkipOpen ? '▾' : '▸'} Not going ({skipped.length})</button>
-              {riverSkipOpen && <div className="divide-y divide-[#f5e6e0]">{skipped.map(i => soonRow(i, true))}</div>}
-            </div>
-          )}
         </div>
         <div className="flex flex-wrap gap-2 mt-3">
           {btn('coming', 'Later', coming.length)}
