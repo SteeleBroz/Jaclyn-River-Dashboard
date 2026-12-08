@@ -365,6 +365,7 @@ export default function Home() {
   const [schoolOpenId, setSchoolOpenId] = useState<string | null>(null)
   const [schoolFormOpen, setSchoolFormOpen] = useState(false)
   const [calFilter, setCalFilter] = useState<'all' | 'school' | 'sports'>('all')
+  const [weekFilter, setWeekFilter] = useState<'all' | 'school' | 'sports'>('all')
   const [schoolDetailId, setSchoolDetailId] = useState<string | null>(null)
   const [schoolForm, setSchoolForm] = useState<Record<string, string>>({})
   const [schoolSaving, setSchoolSaving] = useState(false)
@@ -847,6 +848,7 @@ export default function Home() {
     try { if (localStorage.getItem('sl_show_sports') === 'off') setShowSports(false) } catch {}
     try { if (localStorage.getItem('sl_show_school') === 'off') setShowSchool(false) } catch {}
     try { const v = localStorage.getItem('sl_cal_filter'); if (v === 'school' || v === 'sports') setCalFilter(v) } catch {}
+    try { const v = localStorage.getItem('sl_week_filter'); if (v === 'school' || v === 'sports') setWeekFilter(v) } catch {}
     reloadRiver()
     supabase.from('idea_snooze').select('ref, until').then(({ data }) => {
       if (data) setIdeaSnooze(Object.fromEntries((data as { ref: string; until: string }[]).map(r => [r.ref, r.until])))
@@ -2999,9 +3001,19 @@ export default function Home() {
   const SCHOOL_ID_BASE = 2000000000
   function schoolAsCal(): CalendarEvent[] {
     return riverItems.filter(i => i.kind === 'school' && i.event_date).map((i, idx) => ({
-      id: -(SCHOOL_ID_BASE + idx), title: `${i.done ? '✓ ' : ''}${i.kid ? i.kid + ', ' : ''}${i.subject}`, description: i.summary || '',
-      folder: 'SCHOOL', date: i.event_date as string, time: undefined, created_at: '',
+      id: -(SCHOOL_ID_BASE + idx), title: `${i.done ? '✓ ' : ''}${kidInitial(i.kid) ? kidInitial(i.kid) + ' · ' : ''}${i.subject}`, description: i.summary || '',
+      folder: kidInitial(i.kid) ? (i.kid as string).toUpperCase() : 'SCHOOL', date: i.event_date as string, time: undefined, created_at: '',
     }))
+  }
+  function kidInitial(kid?: string | null) {
+    return ({ stryker: 'S', maverick: 'M', cannon: 'C', missile: 'Mi' } as Record<string, string>)[(kid || '').toLowerCase()] || ''
+  }
+  function isSchoolEvent(e: CalendarEvent) { return /school|trinity/i.test(e.folder || '') }
+  function weekEventsFor(dayKey: string): CalendarEvent[] {
+    const base = weekFilter === 'sports' ? sportsEvents.map(sportsAsCal)
+      : weekFilter === 'school' ? events.filter(isSchoolEvent)
+      : [...events, ...sportsEvents.map(sportsAsCal)]
+    return base.filter(ev => ev.date === dayKey).sort((a, b) => (a.time || '').localeCompare(b.time || ''))
   }
   function schoolItemFromCal(id: number) {
     const list = riverItems.filter(i => i.kind === 'school' && i.event_date)
@@ -3009,17 +3021,17 @@ export default function Home() {
   }
   function calEventsBig(): CalendarEvent[] {
     if (calFilter === 'sports') return sportsEvents.map(sportsAsCal)
-    if (calFilter === 'school') return [...events.filter(e => /school|trinity/i.test(e.folder || '')), ...schoolAsCal()]
+    if (calFilter === 'school') return [...events.filter(isSchoolEvent), ...schoolAsCal()]
     return [...events, ...sportsEvents.map(sportsAsCal), ...schoolAsCal()]
   }
   function setCalFilterSaved(v: 'all' | 'school' | 'sports') {
     setCalFilter(v); try { localStorage.setItem('sl_cal_filter', v) } catch {}
   }
-  const renderCalFilter = () => (
+  const renderCalFilter = (which: 'cal' | 'week' = 'cal') => (
     <div className="flex gap-1 shrink-0">
       {([['all', 'All', '#7a5c5c', '#F5EDEA'], ['school', 'School', '#DB2777', '#FFE4F3'], ['sports', 'Sports', '#15803D', '#DFF5E6']] as const).map(([v, label, main, tint]) => (
-        <button key={v} onClick={() => setCalFilterSaved(v)} className="text-[11px] px-2.5 py-1 rounded-full border whitespace-nowrap transition-colors"
-          style={calFilter === v ? { backgroundColor: tint, borderColor: main, color: main, fontWeight: 600 } : { backgroundColor: '#fff', borderColor: '#f0d9d0', color: '#b8958a' }}>{label}</button>
+        <button key={v} onClick={() => which === 'cal' ? setCalFilterSaved(v) : (setWeekFilter(v), (() => { try { localStorage.setItem('sl_week_filter', v) } catch {} })())} className="text-[11px] px-2.5 py-1 rounded-full border whitespace-nowrap transition-colors"
+          style={(which === 'cal' ? calFilter : weekFilter) === v ? { backgroundColor: tint, borderColor: main, color: main, fontWeight: 600 } : { backgroundColor: '#fff', borderColor: '#f0d9d0', color: '#b8958a' }}>{label}</button>
       ))}
     </div>
   )
@@ -3036,7 +3048,7 @@ export default function Home() {
     const r = await fetch('/api/river/inbox', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(f) })
     setSchoolSaving(false)
     if (!r.ok) { alert('Could not save, please try again.'); return }
-    setSchoolForm({}); setSchoolFormOpen(false); if (!showSchool) toggleSchool(); reloadRiver()
+    setSchoolForm({}); setSchoolFormOpen(false); if (weekFilter === 'sports') { setWeekFilter('all'); try { localStorage.setItem('sl_week_filter', 'all') } catch {} } reloadRiver()
   }
   function schoolFor(dayKey: string) {
     return riverItems.filter(i => i.kind === 'school' && i.event_date === dayKey).sort((a, b) => (a.kid || '').localeCompare(b.kid || ''))
@@ -9046,29 +9058,25 @@ export default function Home() {
         <div className="order-6 md:order-none bg-[#fffdf9] rounded-3xl p-5 border border-[#f0d9d0]">
           <div className="flex items-baseline justify-between mb-2">
             <div className="text-xs uppercase tracking-[0.2em] font-semibold text-[#7a5c5c]">This week</div>
-            <div className="flex items-center gap-1.5">
-              <button onClick={toggleSchool} title={showSchool ? 'Hide school' : 'Show school'}
-                className={`text-[11px] px-2.5 py-1 rounded-full border whitespace-nowrap shrink-0 transition-colors ${showSchool ? 'bg-[#FFE4F3] border-[#DB2777] text-[#DB2777]' : 'bg-white border-[#f0d9d0] text-[#b8958a]'}`}>
-                School {showSchool ? 'on' : 'off'}
-              </button>
-              {renderSportsToggle()}
-            </div>
+            {renderCalFilter('week')}
           </div>
           <div className="divide-y divide-[#f5e6e0]">
             {homeWeekDays.map(day => {
-              const dayEvents = calEventsAll().filter(ev => ev.date === day.key).sort((a, b) => (a.time || '').localeCompare(b.time || ''))
+              const dayEvents = weekEventsFor(day.key)
+              const daySchool = weekFilter === 'sports' ? [] : schoolFor(day.key)
               return (
                 <div key={day.key} className="flex items-start gap-3 py-2.5">
                   <div className="w-16 shrink-0 text-sm font-semibold text-[#3d2c2c] pt-0.5">{day.label}</div>
                   <div className="flex-1 flex flex-wrap gap-1.5 min-w-0">
-                    {dayEvents.length === 0 && !(showSchool && schoolFor(day.key).length) && <span className="text-xs text-[#d8c2ba] pt-1">nothing planned</span>}
-                    {showSchool && schoolFor(day.key).map(it => {
-                      const k = homeColor(it.kid || '')
+                    {dayEvents.length === 0 && daySchool.length === 0 && <span className="text-xs text-[#d8c2ba] pt-1">nothing planned</span>}
+                    {daySchool.map(it => {
+                      const ini = kidInitial(it.kid)
+                      const k = ini ? homeColor(it.kid || '') : HOME_COLORS.SCHOOL
                       return (
                         <span key={it.id} onClick={() => setSchoolOpenId(schoolOpenId === it.id ? null : it.id)}
-                          className={`text-xs px-2.5 py-1 rounded-lg font-medium break-words cursor-pointer border ${it.done ? 'line-through opacity-50' : ''} ${schoolOpenId === it.id ? 'border-[#DB2777]' : 'border-transparent'}`}
-                          style={{ backgroundColor: HOME_COLORS.SCHOOL.tint, color: HOME_COLORS.SCHOOL.main }}>
-                          {it.kid && <span className="font-semibold" style={{ color: k.main }}>{k.label}, </span>}{it.subject}
+                          className={`text-xs px-2.5 py-1 rounded-lg font-medium break-words cursor-pointer border ${it.done ? 'line-through opacity-50' : ''}`}
+                          style={{ backgroundColor: k.tint, color: k.main, borderColor: schoolOpenId === it.id ? k.main : 'transparent' }}>
+                          {ini && <span className="font-bold">{ini} · </span>}{it.subject}
                         </span>
                       )
                     })}
@@ -9086,7 +9094,7 @@ export default function Home() {
               )
             })}
           </div>
-          {showSchool && (() => {
+          {weekFilter !== 'sports' && (() => {
             const it = riverItems.find(i => i.id === schoolOpenId)
             if (!it) return null
             const k = homeColor(it.kid || '')
@@ -9138,7 +9146,7 @@ export default function Home() {
           })()}
           <div className="flex flex-wrap gap-1.5 mt-3">
             {['STRYKER', 'MAVERICK', 'CANNON', 'MISSILE', 'FAMILY', 'SCHOOL'].map(k => (
-              <span key={k} className="text-[11px] px-2.5 py-0.5 rounded-lg font-medium" style={{ backgroundColor: HOME_COLORS[k].tint, color: HOME_COLORS[k].main }}>{HOME_COLORS[k].label}</span>
+              <span key={k} className="text-[11px] px-2.5 py-0.5 rounded-lg font-medium" style={{ backgroundColor: HOME_COLORS[k].tint, color: HOME_COLORS[k].main }}>{kidInitial(k) && <span className="font-bold">{kidInitial(k)} </span>}{HOME_COLORS[k].label}</span>
             ))}
             {!schoolFormOpen && <button onClick={() => { setSchoolFormOpen(true); setSchoolOpenId(null) }} className="text-[11px] px-2.5 py-0.5 rounded-full bg-white border border-[#DB2777] text-[#DB2777] hover:bg-[#FFF5FA] ml-auto whitespace-nowrap">+ Add school</button>}
           </div>
