@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState, useCallback, useRef } from 'react'
 import { useRouter } from 'next/navigation'
+import { buildImport, buildStudyPromptV2, CHATGPT_URL, fixItMessage, localISO as ffLocalISO, parsePack, SUBJECTS as FF_SUBJECTS } from '@/lib/ff-study'
 import { supabase, Folder, Task, CalendarEvent, WeeklyNote, DashboardSettings, GroceryItem, IdeaItem, ThumbEquityItem, LifeAdminCard, ParkingLotCard, CardItem, RoadmapTask, WeeklyMission, BillNote, RoadmapPhase, RoadmapMilestone, PromptCard, DayPlan, TimeBlock, BlockOption, DayTarget, ShoppingItem, HydrationLog, LibraryCard, LibraryFile, LibraryChecklistItem, FinancialCard, AbundanceEntry, FOLDERS_TABLE, TASKS_TABLE } from '@/lib/supabase'
 
 const DAYS = ['monday','tuesday','wednesday','thursday','friday','saturday','sunday','overflow'] as const
@@ -364,6 +365,16 @@ export default function Home() {
   const [sportsFormOpen, setSportsFormOpen] = useState(false)
   const [sportsForm, setSportsForm] = useState<Record<string, string>>({})
   const [sportsSaving, setSportsSaving] = useState<string | null>(null)
+  // Fast Forward study guides
+  type FFLearner = { id: string; name: string; grade: number | null }
+  type FFPack = { id: string; learner_id: string; subject: string; title: string; test_date: string }
+  const [ffData, setFfData] = useState<{ learners: FFLearner[]; packs: FFPack[]; ready: boolean }>({ learners: [], packs: [], ready: false })
+  const [ffOpen, setFfOpen] = useState(false)
+  const [ffForm, setFfForm] = useState<{ learner_id: string; subject: string; test_date: string; pasted: string }>({ learner_id: '', subject: 'Social Studies', test_date: '', pasted: '' })
+  const [ffErrors, setFfErrors] = useState<string[]>([])
+  const [ffSaving, setFfSaving] = useState(false)
+  const [ffPosted, setFfPosted] = useState('')
+  const [ffCopied, setFfCopied] = useState('')
   const [riverOffOpen, setRiverOffOpen] = useState(false)
   const [riverOpenId, setRiverOpenId] = useState<string | null>(null)
   const [riverItems, setRiverItems] = useState<RiverItem[]>([])
@@ -825,6 +836,7 @@ export default function Home() {
       if (data) setMyList(data as MyListItem[])
     })
     loadSports()
+    loadStudy()
     try { if (localStorage.getItem('sl_show_sports') === 'off') setShowSports(false) } catch {}
     fetch('/api/river/inbox', { cache: 'no-store' }).then(r => r.ok ? r.json() : { items: [] }).then(d => { setRiverItems(d.items || []); setRiverFolders(d.folders || []); setRiverLoaded(true) }).catch(() => setRiverLoaded(true))
     supabase.from('idea_snooze').select('ref, until').then(({ data }) => {
@@ -2857,6 +2869,110 @@ export default function Home() {
   }
 
   // ---------- Sports app events ----------
+  function loadStudy() {
+    fetch('/api/study', { cache: 'no-store' }).then(r => r.json()).then(d => { if (d && Array.isArray(d.learners)) setFfData({ learners: d.learners, packs: d.packs || [], ready: !!d.ready }) }).catch(() => {})
+  }
+  function ffCopy(text: string, which: string) {
+    const done = () => { setFfCopied(which); setTimeout(() => setFfCopied(''), 2000) }
+    if (navigator.clipboard?.writeText) navigator.clipboard.writeText(text).then(done).catch(() => { window.prompt('Copy this:', text) })
+    else window.prompt('Copy this:', text)
+  }
+  async function ffPost() {
+    setFfErrors([]); setFfPosted('')
+    const f = ffForm
+    const r = parsePack(f.pasted)
+    const facts = r.pack ? r.pack.lessons.reduce((n, l) => n + l.facts.length, 0) : 0
+    if (!r.pack || r.errors.length || !facts || !r.pack.questions.length) { setFfErrors(r.errors.length ? r.errors : ['The guide had no facts or questions.']); return }
+    setFfSaving(true)
+    const plan = buildImport(r.pack, f.subject, f.test_date, ffLocalISO(), { skipLearn: false, replacePackId: null })
+    const res = await fetch('/api/study', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ learner_id: f.learner_id, payload: plan.payload }) })
+    const d = await res.json().catch(() => ({}))
+    setFfSaving(false)
+    if (!res.ok) { setFfErrors([d.error || 'Could not post.']); return }
+    const who = ffData.learners.find(l => l.id === f.learner_id)?.name || ''
+    setFfPosted(`Posted for ${who}.`)
+    setFfForm(prev => ({ ...prev, test_date: '', pasted: '' }))
+    loadStudy()
+  }
+  async function ffDelete(p: FFPack) {
+    if (!confirm(`Delete "${p.title}" from Fast Forward? His tries on it will be deleted too.`)) return
+    const res = await fetch(`/api/study?id=${encodeURIComponent(p.id)}`, { method: 'DELETE' })
+    if (!res.ok) { alert('Could not delete, please try again.'); return }
+    loadStudy()
+  }
+  function renderStudyGuides() {
+    const today = ffLocalISO()
+    const f = ffForm
+    const learner = ffData.learners.find(l => l.id === f.learner_id)
+    const ready = !!learner && !!f.test_date && f.test_date > today
+    const prompt = ready ? buildStudyPromptV2({ name: learner!.name, grade: learner!.grade || 5, subject: f.subject, testDate: f.test_date }) : ''
+    const kidColor = (name: string) => getFolderColor((name || '').toUpperCase())
+    const nameOf = (id: string) => ffData.learners.find(l => l.id === id)?.name || ''
+    const inp = 'w-full min-w-0 text-sm border border-[#dcd6f5] rounded-lg px-2.5 py-1.5 bg-white text-[#3d2c2c] outline-none focus:border-[#6D28D9]'
+    const step = 'text-[13px] font-semibold text-[#3d2c2c]'
+    return (
+      <div className="bg-[#fffdf9] rounded-3xl p-5 border border-[#f0d9d0]">
+        <div className="flex items-baseline justify-between gap-2">
+          <div className="text-xs uppercase tracking-[0.2em] font-semibold text-[#7a5c5c]">Study guides</div>
+          <button onClick={() => { setFfOpen(v => !v); setFfPosted(''); setFfErrors([]) }} className="text-[11px] px-2.5 py-0.5 rounded-full bg-white border border-[#dcd6f5] text-[#6D28D9] hover:bg-[#f6f3ff] whitespace-nowrap">{ffOpen ? 'Close' : '+ Add a study guide'}</button>
+        </div>
+        {!ffData.ready && <p className="text-sm text-[#b8958a] italic mt-2">Connecting to Fast Forward...</p>}
+        {ffData.ready && ffData.packs.length === 0 && !ffOpen && <p className="text-sm text-[#b8958a] italic mt-2">No upcoming tests.</p>}
+        {ffData.packs.length > 0 && (
+          <div className="mt-2 divide-y divide-[#f5e6e0]">
+            {ffData.packs.map(p => (
+              <div key={p.id} className="flex items-center gap-2 py-1.5">
+                <span className="text-[11px] px-2 py-0.5 rounded-lg font-semibold bg-[#F0E6FF] text-[#6D28D9] shrink-0">{riverDayLabel(p.test_date)}</span>
+                <span className="text-xs font-semibold shrink-0" style={{ color: kidColor(nameOf(p.learner_id)) }}>{nameOf(p.learner_id)}</span>
+                <span className="text-sm text-[#3d2c2c] flex-1 min-w-0 break-words">{p.title}</span>
+                <button onClick={() => ffDelete(p)} title="Delete" className="text-sm text-[#c9aea5] hover:text-[#B42318] shrink-0">✕</button>
+              </div>
+            ))}
+          </div>
+        )}
+        {ffPosted && <p className="mt-2 rounded-xl bg-[#e7f0ea] px-3 py-2 text-sm font-semibold text-[#15803D]">{ffPosted}</p>}
+        {ffOpen && (
+          <div className="mt-3 rounded-xl bg-[#f6f3ff] border border-[#dcd6f5] p-3 space-y-3">
+            <div>
+              <div className={step}>1. Who, subject and test date</div>
+              <div className="flex flex-wrap gap-1.5 mt-1.5">
+                {ffData.learners.map(l => {
+                  const c = kidColor(l.name), on = f.learner_id === l.id
+                  return <button key={l.id} onClick={() => { setFfForm(prev => ({ ...prev, learner_id: l.id })); setFfPosted('') }} className="text-xs px-3 py-1 rounded-full border font-medium" style={on ? { backgroundColor: c, borderColor: c, color: '#fff' } : { borderColor: c, color: c, backgroundColor: '#fff' }}>{l.name}</button>
+                })}
+              </div>
+              <div className="grid grid-cols-2 gap-2 mt-2">
+                <select value={f.subject} onChange={e => setFfForm(prev => ({ ...prev, subject: e.target.value }))} className={inp}>
+                  {FF_SUBJECTS.map(x => <option key={x}>{x}</option>)}
+                </select>
+                <input type="date" min={ffLocalISO(new Date(Date.now() + 86400000))} value={f.test_date} onChange={e => { setFfForm(prev => ({ ...prev, test_date: e.target.value })); setFfPosted('') }} className={inp} />
+              </div>
+              {f.test_date && f.test_date <= today && <p className="text-xs text-[#C2410C] mt-1">Pick a date after today.</p>}
+            </div>
+            <div className={ready ? '' : 'opacity-50'}>
+              <div className={step}>2. Copy the prompt into ChatGPT with photos of the study guide</div>
+              <div className="flex flex-wrap gap-2 mt-1.5">
+                <button disabled={!ready} onClick={() => ffCopy(prompt, 'prompt')} className="text-xs px-3 py-1.5 rounded-lg bg-[#6D28D9] text-white font-medium hover:bg-[#5B21B6] disabled:opacity-60">{ffCopied === 'prompt' ? 'Copied' : 'Copy prompt'}</button>
+                <a href={CHATGPT_URL} target="_blank" rel="noopener noreferrer" className="text-xs px-3 py-1.5 rounded-lg bg-white border border-[#dcd6f5] text-[#6D28D9]">Open ChatGPT</a>
+              </div>
+            </div>
+            <div className={ready ? '' : 'opacity-50'}>
+              <div className={step}>3. Paste the answer and post</div>
+              <textarea disabled={!ready} value={f.pasted} onChange={e => { setFfForm(prev => ({ ...prev, pasted: e.target.value })); setFfPosted('') }} placeholder="Paste the whole code block here" className={`${inp} mt-1.5 min-h-28 font-mono text-xs`} />
+              <button disabled={!ready || !f.pasted.trim() || ffSaving} onClick={ffPost} className="w-full mt-2 text-sm py-2 rounded-xl bg-[#6D28D9] text-white font-medium hover:bg-[#5B21B6] disabled:opacity-50">{ffSaving ? 'Posting...' : 'Post'}</button>
+            </div>
+            {ffErrors.length > 0 && (
+              <div className="rounded-xl border border-[#ecd3b0] bg-[#fbf3e7] p-3 text-sm text-[#75551e]">
+                <p className="font-semibold">That didn't post.</p>
+                <p className="mt-1">Copy ChatGPT's whole answer again and paste it here. If it still won't post, copy this note into the same ChatGPT chat.</p>
+                <button onClick={() => ffCopy(fixItMessage(ffErrors), 'fix')} className="mt-2 text-xs px-3 py-1.5 rounded-lg bg-white border border-[#ecd3b0]">{ffCopied === 'fix' ? 'Copied' : 'Copy note for ChatGPT'}</button>
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+    )
+  }
   function loadSports() {
     const d = new Date(); d.setDate(d.getDate() - 60); const from = d.toISOString().split('T')[0]
     const e = new Date(); e.setDate(e.getDate() + 240); const to = e.toISOString().split('T')[0]
@@ -8903,7 +9019,7 @@ export default function Home() {
             ))}
           </div>
         </div>
-        <div className="order-5 md:order-none">{renderFromRiver()}</div>
+        <div className="order-5 md:order-none space-y-4">{renderFromRiver()}{renderStudyGuides()}</div>
         <div className="order-7 md:order-none">{renderIdeaOfWeek()}</div>
         </div>
       </div>
