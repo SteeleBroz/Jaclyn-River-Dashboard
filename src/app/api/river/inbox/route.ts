@@ -23,6 +23,11 @@ export async function PATCH(req: NextRequest) {
     if (error) return NextResponse.json({ error: error.message }, { status: 500 })
     return NextResponse.json({ ok: true })
   }
+  if ('hidden' in body) {
+    const { error } = await supabase.rpc('river_set_hidden', { p_secret: dbSecret(), p_id: id, p_hidden: !!body.hidden })
+    if (error) return NextResponse.json({ error: error.message }, { status: 500 })
+    return NextResponse.json({ ok: true })
+  }
   if ('move_to' in body) {
     const { error } = await supabase.rpc('river_set_move', { p_secret: dbSecret(), p_id: id, p_folder: String(body.move_to || '') })
     if (error) return NextResponse.json({ error: error.message }, { status: 500 })
