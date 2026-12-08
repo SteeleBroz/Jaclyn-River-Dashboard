@@ -353,10 +353,17 @@ export default function Home() {
   const [iowLaterOpen, setIowLaterOpen] = useState(false)
   const [iowShowAll, setIowShowAll] = useState(false)
   const [iowOpen, setIowOpen] = useState(false)
-  type RiverItem = { id: string; subject: string; sender: string | null; summary: string | null; action: string | null; due_date: string | null; gmail_url: string | null; mailbox: string | null; received_at: string | null; done: boolean; created_at: string; kind: string | null; priority: string | null; event_date: string | null; folder: string | null; move_to: string | null; unsubscribe?: boolean; unsubscribe_applied_at?: string | null; event_time?: string | null; location?: string | null; bring?: string | null; sign_by?: string | null }
+  type RiverItem = { id: string; subject: string; sender: string | null; summary: string | null; action: string | null; due_date: string | null; gmail_url: string | null; mailbox: string | null; received_at: string | null; done: boolean; created_at: string; kind: string | null; priority: string | null; event_date: string | null; folder: string | null; move_to: string | null; unsubscribe?: boolean; unsubscribe_applied_at?: string | null; event_time?: string | null; location?: string | null; bring?: string | null; sign_by?: string | null; sports?: Record<string, string> | null }
   const [riverFolders, setRiverFolders] = useState<string[]>([])
   const [riverView, setRiverView] = useState<'coming' | 'sorted' | null>(null)
   const [riverDoneOpen, setRiverDoneOpen] = useState(false)
+  type SportsEv = { id: number; backend_id: string; child_name: string | null; sport: string | null; team_name: string | null; event_type: string | null; event_date: string; event_time: string | null; time_to_arrive?: string | null; location?: string | null; field_court?: string | null; uniform?: string | null; game_details?: string | null; game_1_time?: string | null; game_2_time?: string | null; game_3_time?: string | null; event_link?: string | null; hotel_link?: string | null; chaperone?: string | null }
+  const [sportsEvents, setSportsEvents] = useState<SportsEv[]>([])
+  const [showSports, setShowSports] = useState(true)
+  const [sportsDetail, setSportsDetail] = useState<SportsEv | null>(null)
+  const [sportsFormOpen, setSportsFormOpen] = useState(false)
+  const [sportsForm, setSportsForm] = useState<Record<string, string>>({})
+  const [sportsSaving, setSportsSaving] = useState<string | null>(null)
   const [riverOffOpen, setRiverOffOpen] = useState(false)
   const [riverOpenId, setRiverOpenId] = useState<string | null>(null)
   const [riverItems, setRiverItems] = useState<RiverItem[]>([])
@@ -817,6 +824,8 @@ export default function Home() {
     supabase.from('my_list').select('*').order('sort_order').order('created_at').then(({ data }) => {
       if (data) setMyList(data as MyListItem[])
     })
+    loadSports()
+    try { if (localStorage.getItem('sl_show_sports') === 'off') setShowSports(false) } catch {}
     fetch('/api/river/inbox', { cache: 'no-store' }).then(r => r.ok ? r.json() : { items: [] }).then(d => { setRiverItems(d.items || []); setRiverFolders(d.folders || []); setRiverLoaded(true) }).catch(() => setRiverLoaded(true))
     supabase.from('idea_snooze').select('ref, until').then(({ data }) => {
       if (data) setIdeaSnooze(Object.fromEntries((data as { ref: string; until: string }[]).map(r => [r.ref, r.until])))
@@ -1621,6 +1630,7 @@ export default function Home() {
   }
 
   const editEvent = (event: CalendarEvent) => {
+    if (event.id < 0) { setSportsDetail(sportsEvents.find(s => -Math.abs(s.id) === event.id) || null); return }
     setEditingEvent(event)
     setDebugInfo('') // Clear debug info when opening modal
   }
@@ -2338,6 +2348,7 @@ export default function Home() {
   const [draggedEvent, setDraggedEvent] = useState<CalendarEvent | null>(null)
 
   const handleDragStart = (e: React.DragEvent, event: CalendarEvent) => {
+    if (event.id < 0) { e.preventDefault(); return }
     setDraggedEvent(event)
     e.dataTransfer.effectAllowed = 'move'
   }
@@ -2845,9 +2856,42 @@ export default function Home() {
       })
   }
 
+  // ---------- Sports app events ----------
+  function loadSports() {
+    const d = new Date(); d.setDate(d.getDate() - 60); const from = d.toISOString().split('T')[0]
+    const e = new Date(); e.setDate(e.getDate() + 240); const to = e.toISOString().split('T')[0]
+    fetch(`/api/sports?from=${from}&to=${to}`, { cache: 'no-store' }).then(r => r.ok ? r.json() : { events: [] }).then(d => setSportsEvents(d.events || [])).catch(() => {})
+  }
+  function sportsKid(name?: string | null) { const n = (name || '').trim(); return n ? n.charAt(0).toUpperCase() + n.slice(1).toLowerCase() : 'Sports' }
+  function sportsTitle(e: { child_name?: string | null; sport?: string | null; event_type?: string | null }) {
+    return [sportsKid(e.child_name), e.sport, e.event_type].filter(Boolean).join(' ')
+  }
+  function sportsAsCal(e: SportsEv): CalendarEvent {
+    return { id: -Math.abs(e.id), title: sportsTitle(e), description: e.game_details || '', folder: (e.child_name || 'FAMILY').toUpperCase(), date: e.event_date, time: e.event_time || undefined, created_at: '' }
+  }
+  function calEventsAll(): CalendarEvent[] {
+    return showSports ? [...events, ...sportsEvents.map(sportsAsCal)] : events
+  }
+  function toggleSports() {
+    setShowSports(v => { const n = !v; try { localStorage.setItem('sl_show_sports', n ? 'on' : 'off') } catch {} ; return n })
+  }
+  function sportsTime(t?: string | null) {
+    if (!t) return ''
+    const m = t.match(/^(\d{1,2}):(\d{2})$/)
+    if (!m) return t
+    const h = +m[1]; return `${h % 12 || 12}:${m[2]} ${h < 12 ? 'AM' : 'PM'}`
+  }
+  const SPORTS_LABELS: [string, string][] = [['team_name', 'Team'], ['time_to_arrive', 'Arrive by'], ['location', 'Where'], ['field_court', 'Field or court'], ['uniform', 'Uniform'], ['game_1_time', 'Game 1'], ['game_2_time', 'Game 2'], ['game_3_time', 'Game 3'], ['chaperone', 'Driving'], ['game_details', 'Notes']]
+  const renderSportsToggle = () => (
+    <button onClick={toggleSports} title={showSports ? 'Hide sports' : 'Show sports'}
+      className={`text-[11px] px-2.5 py-1 rounded-full border transition-colors ${showSports ? 'bg-[#DFF5E6] border-[#15803D] text-[#15803D]' : 'bg-white border-[#f0d9d0] text-[#b8958a]'}`}>
+      Sports {showSports ? 'on' : 'off'}
+    </button>
+  )
+
   const getEventsForDate = (date: Date) => {
     const dateStr = date.toISOString().split('T')[0]
-    return events.filter(event => event.date === dateStr)
+    return calEventsAll().filter(event => event.date === dateStr)
   }
 
   const getFolderColor = (folderName: string) => {
@@ -2953,6 +2997,7 @@ export default function Home() {
         <div className="flex items-center justify-between mb-2 md:mb-6">
           <div className="flex items-center gap-1 md:gap-4">
             <h2 className="text-base md:text-xl font-bold text-[#6f5460]">Calendar</h2>
+            {renderSportsToggle()}
             <div className="flex gap-1 bg-[#f3e5ea] rounded-lg p-1">
               {(['month', 'week', 'day', 'year'] as const).map(view => (
                 <button
@@ -3139,7 +3184,7 @@ export default function Home() {
           {calendarView === 'year' && (
             <div className="grid grid-cols-3 gap-4">
               {generateCalendarDays().map((month, index) => {
-                const monthEvents = events.filter(event => {
+                const monthEvents = calEventsAll().filter(event => {
                   const eventDate = new Date(event.date)
                   return eventDate.getFullYear() === month.getFullYear() && 
                          eventDate.getMonth() === month.getMonth()
@@ -8828,11 +8873,11 @@ export default function Home() {
         <div className="bg-[#fffdf9] rounded-3xl p-5 border border-[#f0d9d0]">
           <div className="flex items-baseline justify-between mb-2">
             <div className="text-xs uppercase tracking-[0.2em] font-semibold text-[#7a5c5c]">This week</div>
-            <span className="text-xs text-[#b8958a]">calendar</span>
+            {renderSportsToggle()}
           </div>
           <div className="divide-y divide-[#f5e6e0]">
             {homeWeekDays.map(day => {
-              const dayEvents = events.filter(ev => ev.date === day.key).sort((a, b) => (a.time || '').localeCompare(b.time || ''))
+              const dayEvents = calEventsAll().filter(ev => ev.date === day.key).sort((a, b) => (a.time || '').localeCompare(b.time || ''))
               return (
                 <div key={day.key} className="flex items-start gap-3 py-2.5">
                   <div className="w-16 shrink-0 text-sm font-semibold text-[#3d2c2c] pt-0.5">{day.label}</div>
@@ -8842,7 +8887,7 @@ export default function Home() {
                       const c = homeColor(ev.folder)
                       const t = homeEventTime(ev.time)
                       return (
-                        <span key={ev.id} className="text-xs px-2.5 py-1 rounded-lg font-medium break-words" style={{ backgroundColor: c.tint, color: c.main }}>
+                        <span key={ev.id} onClick={() => ev.id < 0 && editEvent(ev)} className={`text-xs px-2.5 py-1 rounded-lg font-medium break-words ${ev.id < 0 ? 'cursor-pointer' : ''}`} style={{ backgroundColor: c.tint, color: c.main }}>
                           {ev.title}{t ? ` ${t}` : ''}
                         </span>
                       )
@@ -8898,6 +8943,29 @@ export default function Home() {
     setTimeout(() => document.getElementById('from-river')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 0)
     const r = await fetch('/api/river/inbox', { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ finish_sorting: ids }) })
     if (!r.ok) { setRiverItems(keep); alert('Could not save, please try again.') }
+  }
+  const approveSports = async (item: RiverItem) => {
+    const p = item.sports || {}
+    setSportsSaving(item.id)
+    const r = await fetch('/api/sports', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(p.backend_id ? { backend_id: p.backend_id, event: p } : { event: p }) })
+    setSportsSaving(null)
+    if (!r.ok) { const d = await r.json().catch(() => ({})); alert(`Could not save to the sports app. ${d.error || ''}`); return }
+    await setRiverDone(item, true)
+    loadSports()
+  }
+  const skipSports = async (item: RiverItem) => {
+    setRiverItems(prev => prev.filter(i => i.id !== item.id))
+    const r = await fetch('/api/river/inbox', { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: item.id, hidden: true }) })
+    if (!r.ok) { setRiverItems(prev => [...prev, item]); alert('Could not save, please try again.') }
+  }
+  const saveSportsForm = async () => {
+    const f = sportsForm
+    if (!f.child_name || !f.event_date) { alert('Pick who and a date.'); return }
+    setSportsSaving('form')
+    const r = await fetch('/api/sports', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ event: { event_type: 'Game', ...f } }) })
+    setSportsSaving(null)
+    if (!r.ok) { const d = await r.json().catch(() => ({})); alert(`Could not save to the sports app. ${d.error || ''}`); return }
+    setSportsForm({}); setSportsFormOpen(false); loadSports()
   }
   const hideRiverItem = async (item: RiverItem) => {
     if (!confirm('Delete this for good?')) return
@@ -8965,6 +9033,7 @@ export default function Home() {
   const renderFromRiver = () => {
     const todos = riverItems.filter(i => !i.done && (i.kind || 'todo') === 'todo')
     const doneTodos = riverItems.filter(i => i.done && (i.kind || 'todo') === 'todo')
+    const sportsSugs = riverItems.filter(i => !i.done && i.kind === 'sports' && i.sports)
     const todayKey = new Date().toLocaleDateString('en-CA', { timeZone: 'America/New_York' })
     const dayDiff = (d: string) => Math.round((new Date(d + 'T12:00:00').getTime() - new Date(todayKey + 'T12:00:00').getTime()) / 86400000)
     const evDate = (i: RiverItem) => i.event_date || i.due_date || ''
@@ -9067,6 +9136,73 @@ export default function Home() {
             {riverDoneOpen && <div className="divide-y divide-[#f5e6e0] rounded-2xl bg-[#faf6f3] px-3">{doneTodos.map(i => doneRow(i))}</div>}
           </div>
         )}
+        <div className="mt-4 rounded-2xl border-l-4 pl-3 pr-2 pb-2" style={{ borderLeftColor: '#15803D', backgroundColor: '#DFF5E666' }}>
+          <div className="flex items-baseline justify-between pt-2">
+            <div className="text-[11px] uppercase tracking-[0.15em] font-semibold text-[#15803D]">Sports updates ({sportsSugs.length})</div>
+            <button onClick={() => setSportsFormOpen(v => !v)} className="text-[11px] px-2.5 py-0.5 rounded-full bg-white border border-[#b7dfc4] text-[#15803D] hover:bg-[#f3fbf5]">{sportsFormOpen ? 'Close' : '+ Add sports event'}</button>
+          </div>
+          {sportsSugs.length === 0 && !sportsFormOpen && <p className="text-sm text-[#b8958a] italic py-1.5">No sports changes from River right now.</p>}
+          {sportsSugs.map(i => {
+            const p = i.sports || {}
+            const existing = p.backend_id ? sportsEvents.find(e => e.backend_id === p.backend_id) : null
+            const changes = existing ? [['event_date', 'Date'], ['event_time', 'Time'], ...SPORTS_LABELS].filter(([k]) => p[k] !== undefined && String(p[k] || '') !== String((existing as any)[k] || '')) : []
+            const dupe = !p.backend_id && sportsEvents.some(e => (e.child_name || '').toLowerCase() === (p.child_name || '').toLowerCase() && e.event_date === p.event_date && (e.event_time || '') === (p.event_time || ''))
+            const fmt = (k: string, v?: string | null) => !v ? 'blank' : k === 'event_time' ? sportsTime(v) : k === 'event_date' ? riverDayLabel(v) : v
+            return (
+              <div key={i.id} className="mt-2 rounded-xl bg-white/80 border border-[#d6eedd] p-2.5">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="text-[10px] px-1.5 py-0.5 rounded font-semibold" style={{ backgroundColor: p.backend_id ? '#FFEDD5' : '#DFF5E6', color: p.backend_id ? '#C2410C' : '#15803D' }}>{p.backend_id ? 'Change' : 'New'}</span>
+                  {p.event_date && <span className="text-[11px] px-2 py-0.5 rounded-lg font-semibold bg-[#DFF5E6] text-[#15803D]">{riverDayLabel(p.event_date)}{p.event_time ? `, ${sportsTime(p.event_time)}` : ''}</span>}
+                  <span className="text-sm font-semibold break-words" style={{ color: getFolderColor(p.child_name || existing?.child_name || '') }}>{sportsTitle({ ...(existing || {}), ...p })}</span>
+                </div>
+                {i.summary && <div className="text-sm text-[#7a5c5c] mt-1 break-words">{i.summary}</div>}
+                <div className="mt-1 space-y-0.5 text-sm break-words">
+                  {existing
+                    ? changes.map(([k, label]) => <div key={k}><span className="text-[#b8958a]">{label}: </span><span className="line-through text-[#b8958a]">{fmt(k, (existing as any)[k])}</span><span className="text-[#3d2c2c]"> → {fmt(k, p[k])}</span></div>)
+                    : SPORTS_LABELS.map(([k, label]) => p[k] ? <div key={k}><span className="text-[#b8958a]">{label}: </span><span className="text-[#3d2c2c]">{p[k]}</span></div> : null)}
+                  {p.backend_id && !existing && <div className="text-[#B42318] text-xs">I can't find this event in your sports app anymore.</div>}
+                  {dupe && <div className="text-[#C2410C] text-xs">Looks like this might already be in your sports app.</div>}
+                </div>
+                <div className="flex flex-wrap gap-2 mt-2">
+                  <button disabled={sportsSaving === i.id || (!!p.backend_id && !existing)} onClick={() => approveSports(i)} className="text-xs px-3 py-1.5 rounded-lg bg-[#15803D] text-white font-medium hover:bg-[#166534] disabled:opacity-50">{sportsSaving === i.id ? 'Saving...' : p.backend_id ? 'Update sports app' : 'Add to sports app'}</button>
+                  <button onClick={() => skipSports(i)} className="text-xs px-3 py-1.5 rounded-lg bg-white border border-[#f0d9d0] text-[#7a5c5c] hover:text-[#3d2c2c]">Skip</button>
+                  {i.gmail_url && <a href={riverEmailLink(i)} target="_blank" rel="noopener noreferrer" className="text-xs px-3 py-1.5 rounded-lg bg-white border border-[#f0d9d0] text-[#7a5c5c] hover:text-[#3d2c2c]">Open email</a>}
+                </div>
+              </div>
+            )
+          })}
+          {sportsFormOpen && (() => {
+            const f = sportsForm
+            const set = (k: string, v: string) => setSportsForm(prev => ({ ...prev, [k]: v }))
+            const inp = 'w-full min-w-0 text-sm border border-[#d6eedd] rounded-lg px-2.5 py-1.5 bg-white text-[#3d2c2c] outline-none focus:border-[#15803D]'
+            return (
+              <div className="mt-2 rounded-xl bg-white/80 border border-[#d6eedd] p-3 space-y-2">
+                <div className="flex flex-wrap gap-1.5">
+                  {[['STRYKER', 'Stryker'], ['MAVERICK', 'Maverick'], ['Cannon', 'Cannon'], ['MISSILE', 'Missile']].map(([v, label]) => (
+                    <button key={v} onClick={() => set('child_name', v)} className="text-xs px-3 py-1 rounded-full border font-medium"
+                      style={f.child_name === v ? { backgroundColor: getFolderColor(v), borderColor: getFolderColor(v), color: '#fff' } : { borderColor: getFolderColor(v), color: getFolderColor(v), backgroundColor: '#fff' }}>{label}</button>
+                  ))}
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <select value={f.event_type || 'Game'} onChange={e => set('event_type', e.target.value)} className={inp}>
+                    {['Game', 'Practice', 'Tournament', 'Other'].map(t => <option key={t}>{t}</option>)}
+                  </select>
+                  <input list="sl-sports-list" value={f.sport || ''} onChange={e => set('sport', e.target.value)} placeholder="Sport" className={inp} />
+                  <datalist id="sl-sports-list"><option value="Baseball" /><option value="Basketball" /><option value="Soccer" /></datalist>
+                  <input type="date" value={f.event_date || ''} onChange={e => set('event_date', e.target.value)} className={inp} />
+                  <input type="time" value={f.event_time || ''} onChange={e => set('event_time', e.target.value)} className={inp} />
+                  <input value={f.team_name || ''} onChange={e => set('team_name', e.target.value)} placeholder="Team" className={inp} />
+                  <input value={f.time_to_arrive || ''} onChange={e => set('time_to_arrive', e.target.value)} placeholder="Arrive by" className={inp} />
+                  <input value={f.location || ''} onChange={e => set('location', e.target.value)} placeholder="Where" className={`${inp} col-span-2`} />
+                  <input value={f.field_court || ''} onChange={e => set('field_court', e.target.value)} placeholder="Field or court" className={inp} />
+                  <input value={f.uniform || ''} onChange={e => set('uniform', e.target.value)} placeholder="Uniform" className={inp} />
+                  <input value={f.game_details || ''} onChange={e => set('game_details', e.target.value)} placeholder="Notes" className={`${inp} col-span-2`} />
+                </div>
+                <button disabled={sportsSaving === 'form'} onClick={saveSportsForm} className="w-full text-sm py-2 rounded-xl bg-[#15803D] text-white font-medium hover:bg-[#166534] disabled:opacity-50">{sportsSaving === 'form' ? 'Saving...' : 'Save to sports app'}</button>
+              </div>
+            )
+          })()}
+        </div>
         <div className="mt-4 rounded-2xl border-l-4 pl-3 pr-1 pb-1" style={{ borderLeftColor: '#1D4ED8', backgroundColor: '#E3EEFF66' }}>
           <div className="flex items-baseline justify-between pt-2 pr-2">
             <div className="text-[11px] uppercase tracking-[0.15em] font-semibold text-[#1D4ED8]">Next 2 weeks ({soonActive})</div>
@@ -9879,6 +10015,26 @@ export default function Home() {
                 Delete
               </button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* Sports event details (read from the Sports app) */}
+      {sportsDetail && (
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4" onClick={() => setSportsDetail(null)}>
+          <div className="bg-[#fffdf9] w-full max-w-md rounded-2xl p-5 border border-[#f0d9d0]" onClick={e => e.stopPropagation()}>
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <div className="text-[11px] uppercase tracking-[0.15em] font-semibold" style={{ color: getFolderColor(sportsDetail.child_name || '') }}>From your sports app</div>
+                <div className="text-base font-semibold text-[#3d2c2c] mt-0.5">{sportsTitle(sportsDetail)}</div>
+                <div className="text-sm text-[#7a5c5c]">{new Date(sportsDetail.event_date + 'T12:00:00').toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })}{sportsDetail.event_time ? `, ${sportsTime(sportsDetail.event_time)}` : ', time TBD'}</div>
+              </div>
+              <button onClick={() => setSportsDetail(null)} className="text-[#b8958a] hover:text-[#3d2c2c] text-lg leading-none">×</button>
+            </div>
+            <div className="mt-3 space-y-1 text-sm">
+              {SPORTS_LABELS.map(([k, label]) => (sportsDetail as any)[k] ? <div key={k} className="break-words"><span className="text-[#b8958a]">{label}: </span><span className="text-[#3d2c2c]">{(sportsDetail as any)[k]}</span></div> : null)}
+            </div>
+            <a href="https://steele-broz-sports-schedule-command.vercel.app" target="_blank" rel="noopener noreferrer" className="mt-4 block text-center text-sm py-2 rounded-xl bg-white border border-[#f0d9d0] text-[#7a5c5c] hover:text-[#3d2c2c]">Open sports app to edit</a>
           </div>
         </div>
       )}
