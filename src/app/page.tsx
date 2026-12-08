@@ -3014,7 +3014,7 @@ export default function Home() {
     const kid = (ev.folder || '').toLowerCase()
     const ini = kidInitial(kid)
     if (!ini) return ev.title
-    const re = ({ stryker: /\bstryker(?:'s)?\b/i, maverick: /\b(?:maverick|mav)(?:'s)?\b/i, cannon: /\bcannon(?:'s)?\b/i, missile: /\bmiss?ile(?:'s)?\b/i } as Record<string, RegExp>)[kid]
+    const re = ({ stryker: /\bstryker(?:'s)?\b/i, maverick: /\b(?:maverick|mav)(?:'s)?\b/i, cannon: /\bcannon(?:'s)?\b/i, missile: /\bmis+i?le(?:'s)?\b/i } as Record<string, RegExp>)[kid]
     const rest = (re ? ev.title.replace(re, '') : ev.title).replace(/\s{2,}/g, ' ').replace(/^[\s,:\-]+/, '').trim()
     return <><span className="font-bold">{ini} · </span>{rest || ev.title}</>
   }
