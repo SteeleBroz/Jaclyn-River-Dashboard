@@ -3008,6 +3008,16 @@ export default function Home() {
   function kidInitial(kid?: string | null) {
     return ({ stryker: 'S', maverick: 'M', cannon: 'C', missile: 'Mi' } as Record<string, string>)[(kid || '').toLowerCase()] || ''
   }
+  // Shows a kid's events as "Mi · Dr. visit" in their color. Display only, the saved title is not changed.
+  function evLabel(ev: CalendarEvent) {
+    if (ev.id <= -SCHOOL_ID_BASE) return ev.title
+    const kid = (ev.folder || '').toLowerCase()
+    const ini = kidInitial(kid)
+    if (!ini) return ev.title
+    const re = ({ stryker: /\bstryker(?:'s)?\b/i, maverick: /\b(?:maverick|mav)(?:'s)?\b/i, cannon: /\bcannon(?:'s)?\b/i, missile: /\bmiss?ile(?:'s)?\b/i } as Record<string, RegExp>)[kid]
+    const rest = (re ? ev.title.replace(re, '') : ev.title).replace(/\s{2,}/g, ' ').replace(/^[\s,:\-]+/, '').trim()
+    return <><span className="font-bold">{ini} · </span>{rest || ev.title}</>
+  }
   function isSchoolEvent(e: CalendarEvent) { return /school|trinity/i.test(e.folder || '') }
   function weekEventsFor(dayKey: string): CalendarEvent[] {
     const base = weekFilter === 'sports' ? sportsEvents.map(sportsAsCal)
@@ -3273,7 +3283,7 @@ export default function Home() {
                             title={calendarView === 'month' ? 'Drag to reschedule or click to edit' : 'Click to edit'}
                           >
                             <span className={isPastEvent(event) ? 'line-through text-[#a68592] opacity-60' : ''}>
-                              {event.time && `${formatEventTime(event.time)} `}{event.title}
+                              {event.time && `${formatEventTime(event.time)} `}{evLabel(event)}
                             </span>
                           </div>
                         ))}
@@ -3307,7 +3317,7 @@ export default function Home() {
                             onClick={() => editEvent(event)}
                           >
                             <span className={isPastEvent(event) ? 'line-through text-[#a68592] opacity-60' : ''}>
-                              {event.time && `${formatEventTime(event.time)} `}{event.title}
+                              {event.time && `${formatEventTime(event.time)} `}{evLabel(event)}
                             </span>
                           </div>
                         ))}
@@ -3342,7 +3352,7 @@ export default function Home() {
                   >
                     <div>
                       <div className={`font-medium ${isPastEvent(event) ? 'line-through text-[#a68592] opacity-60' : 'text-[#6f5460]'}`}>
-                        {event.title}
+                        {evLabel(event)}
                       </div>
                       {event.time && <div className="text-sm text-[#a68592]">{formatEventTime(event.time)}</div>}
                     </div>
@@ -9084,7 +9094,7 @@ export default function Home() {
                       const t = homeEventTime(ev.time)
                       return (
                         <span key={ev.id} onClick={() => ev.id < 0 && editEvent(ev)} className={`text-xs px-2.5 py-1 rounded-lg font-medium break-words ${ev.id < 0 ? 'cursor-pointer' : ''}`} style={{ backgroundColor: c.tint, color: c.main }}>
-                          {ev.title}{t ? ` ${t}` : ''}
+                          {evLabel(ev)}{t ? ` ${t}` : ''}
                         </span>
                       )
                     })}
