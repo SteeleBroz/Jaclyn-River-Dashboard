@@ -9287,7 +9287,6 @@ export default function Home() {
     const allComing = riverItems.filter(i => i.kind === 'coming_up' && (!evDate(i) || dayDiff(evDate(i)) >= 0)).sort(byDate)
     const soon = allComing.filter(i => evDate(i) && dayDiff(evDate(i)) <= 14)
     const soonActive = soon.filter(i => !i.done).length
-    const soonOff = soon.filter(i => i.done)
     const coming = allComing.filter(i => !i.done && (!evDate(i) || dayDiff(evDate(i)) > 14))
     const SOON_GROUPS = [
       { label: 'Today', test: (n: number) => n === 0 },
@@ -9328,17 +9327,33 @@ export default function Home() {
         </div>
       )
     }
-    const doneRow = (i: RiverItem) => {
+    const offColor = (i: RiverItem) => i.kind === 'school' ? getFolderColor((i.kid || '').toUpperCase())
+      : i.kind === 'coming_up' ? '#1D4ED8'
+      : (RIVER_GROUPS.find(g => g.key === riverGroupOf(i))?.main || '#64748B')
+    const offTag = (i: RiverItem) => i.kind === 'school' ? `${kidInitial(i.kid) ? kidInitial(i.kid) + ' · ' : ''}School`
+      : i.kind === 'coming_up' ? 'Event' : 'To-do'
+    const crossedOff = riverItems.filter(i => i.done && ['todo', 'coming_up', 'school'].includes(i.kind || 'todo'))
+      .sort((a, b) => String((b as any).updated_at || b.created_at || '').localeCompare(String((a as any).updated_at || a.created_at || '')))
+    const offRow = (i: RiverItem) => {
       const open = riverOpenId === i.id
+      const c = offColor(i)
+      const d = evDate(i)
+      const when = [d ? riverDayLabel(d) : '', fmtTime(i.event_time)].filter(Boolean).join(', ')
       return (
         <div key={i.id} className="py-2 flex items-start gap-3">
-          <input type="checkbox" checked onChange={() => setRiverDone(i, false)} title="Not done, put it back" className="w-4 h-4 mt-0.5 accent-[#b8958a] shrink-0 cursor-pointer" />
+          <input type="checkbox" checked onChange={() => setRiverDone(i, false)} title="Put it back" className="w-4 h-4 mt-0.5 shrink-0 cursor-pointer" style={{ accentColor: c }} />
           <div className="flex-1 min-w-0">
-            <button onClick={() => setRiverOpenId(open ? null : i.id)} className="text-left text-sm line-through text-[#b8958a] break-words hover:text-[#7a5c5c]">{open ? '▾' : '▸'} {i.subject}</button>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="text-[10px] px-1.5 py-0.5 rounded font-semibold text-white" style={{ backgroundColor: c }}>{offTag(i)}</span>
+              {when && <span className="text-[11px] text-[#b8958a]">{when}</span>}
+              <button onClick={() => setRiverOpenId(open ? null : i.id)} className="text-left text-sm line-through break-words opacity-80 hover:opacity-100" style={{ color: c }}>{open ? '▾' : '▸'} {i.subject}</button>
+            </div>
             {open && (
-              <div className="mt-1 text-sm text-[#7a5c5c] break-words">
+              <div className="mt-1 space-y-0.5 text-sm text-[#7a5c5c] break-words">
                 {i.sender && <div className="text-xs text-[#b8958a]">{i.sender}</div>}
-                {i.summary && <div className="mt-0.5">{i.summary}</div>}
+                {i.location && <div>📍 {i.location}</div>}
+                {i.bring && <div>🎒 {i.bring}</div>}
+                {i.summary && <div>{i.summary}</div>}
                 {i.gmail_url && <a href={riverEmailLink(i)} target="_blank" rel="noopener noreferrer" className="inline-block mt-1 text-[11px] px-2 py-0.5 rounded-full bg-white border border-[#f0d9d0] text-[#7a5c5c] hover:text-[#3d2c2c]">Open email</a>}
               </div>
             )}
@@ -9376,12 +9391,6 @@ export default function Home() {
               </div>
             )
           })}
-        {doneTodos.length > 0 && (
-          <div className="mt-2">
-            <button onClick={() => setRiverDoneOpen(v => !v)} className="text-[11px] font-semibold text-[#7a5c5c] py-1 hover:text-[#3d2c2c]">{riverDoneOpen ? '▾' : '▸'} Done ({doneTodos.length})</button>
-            {riverDoneOpen && <div className="divide-y divide-[#f5e6e0] rounded-2xl bg-[#faf6f3] px-3">{doneTodos.map(i => doneRow(i))}</div>}
-          </div>
-        )}
         <div className="mt-4 rounded-2xl border-l-4 pl-3 pr-2 pb-2" style={{ borderLeftColor: '#15803D', backgroundColor: '#DFF5E666' }}>
           <div className="flex items-baseline justify-between pt-2">
             <div className="text-[11px] uppercase tracking-[0.15em] font-semibold text-[#15803D]">Sports updates ({sportsSugs.length})</div>
@@ -9465,13 +9474,13 @@ export default function Home() {
                 </div>
               )
             })}
-          {soonOff.length > 0 && (
-            <div className="mt-2 border-t border-[#c9d6ee]">
-              <button onClick={() => setRiverOffOpen(v => !v)} className="text-[11px] text-[#7a5c5c] py-1.5 hover:text-[#3d2c2c]">{riverOffOpen ? '▾ Hide' : '▸ Show'} crossed off ({soonOff.length})</button>
-              {riverOffOpen && <div className="divide-y divide-[#f5e6e0]">{soonOff.map(i => soonRow(i, true))}</div>}
-            </div>
-          )}
         </div>
+        {crossedOff.length > 0 && (
+          <div className="mt-3 rounded-2xl bg-[#faf6f3] border border-[#f0e4de] px-3">
+            <button onClick={() => setRiverOffOpen(v => !v)} className="text-[11px] font-semibold text-[#7a5c5c] py-2 hover:text-[#3d2c2c]">{riverOffOpen ? '▾ Hide' : '▸ Show'} crossed off ({crossedOff.length})</button>
+            {riverOffOpen && <div className="divide-y divide-[#f0e4de] pb-1">{crossedOff.map(i => offRow(i))}</div>}
+          </div>
+        )}
         <div className="flex flex-wrap gap-2 mt-3">
           {btn('coming', 'Later', coming.length)}
           {btn('sorted', 'Sorted', sorted.length)}
