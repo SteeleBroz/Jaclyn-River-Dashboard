@@ -354,7 +354,7 @@ export default function Home() {
   const [iowLaterOpen, setIowLaterOpen] = useState(false)
   const [iowShowAll, setIowShowAll] = useState(false)
   const [iowOpen, setIowOpen] = useState(false)
-  type RiverItem = { id: string; subject: string; sender: string | null; summary: string | null; action: string | null; due_date: string | null; gmail_url: string | null; mailbox: string | null; received_at: string | null; done: boolean; created_at: string; kind: string | null; priority: string | null; event_date: string | null; folder: string | null; move_to: string | null; unsubscribe?: boolean; unsubscribe_applied_at?: string | null; event_time?: string | null; location?: string | null; bring?: string | null; sign_by?: string | null; sports?: Record<string, string> | null; kid?: string | null }
+  type RiverItem = { id: string; subject: string; sender: string | null; summary: string | null; action: string | null; due_date: string | null; gmail_url: string | null; mailbox: string | null; received_at: string | null; done: boolean; created_at: string; kind: string | null; priority: string | null; event_date: string | null; folder: string | null; move_to: string | null; unsubscribe?: boolean; unsubscribe_applied_at?: string | null; event_time?: string | null; location?: string | null; bring?: string | null; sign_by?: string | null; sports?: Record<string, string> | null; kid?: string | null; calendar_type?: string | null; calendar_ref?: string | null }
   const [riverFolders, setRiverFolders] = useState<string[]>([])
   const [riverView, setRiverView] = useState<'coming' | 'sorted' | null>(null)
   const [riverDoneOpen, setRiverDoneOpen] = useState(false)
@@ -384,6 +384,7 @@ export default function Home() {
   const [ffPosted, setFfPosted] = useState('')
   const [ffCopied, setFfCopied] = useState('')
   const [riverOffOpen, setRiverOffOpen] = useState(false)
+  const [calAdding, setCalAdding] = useState<string | null>(null)
   const [riverOpenId, setRiverOpenId] = useState<string | null>(null)
   const [riverItems, setRiverItems] = useState<RiverItem[]>([])
   const [riverLoaded, setRiverLoaded] = useState(false)
@@ -9225,6 +9226,50 @@ export default function Home() {
     if (!r.ok) { const d = await r.json().catch(() => ({})); alert(`Could not save to the sports app. ${d.error || ''}`); return }
     setSportsForm({}); setSportsFormOpen(false); loadSports()
   }
+  // Add to calendar from a Next 2 weeks item. River sends calendar_type (events, school, sports) and kid.
+  const riverCalType = (i: RiverItem): 'events' | 'school' | 'sports' => {
+    const t = (i.calendar_type || '').toLowerCase()
+    return t === 'school' || t === 'sports' ? t : 'events'
+  }
+  const addRiverToCalendar = async (i: RiverItem) => {
+    if (i.calendar_ref || calAdding) return
+    const date = i.event_date || i.due_date
+    if (!date) { alert('This one has no date yet.'); return }
+    const time = /^\d{1,2}:\d{2}$/.test(i.event_time || '') ? (i.event_time as string).padStart(5, '0') : ''
+    const kid = (i.kid || '').trim()
+    const type = riverCalType(i)
+    const notes = [i.location ? `📍 ${i.location}` : '', i.bring ? `🎒 ${i.bring}` : '', i.summary || ''].filter(Boolean).join('\n')
+    if (type === 'sports' && !(i.sports?.child_name || kid)) { alert('River did not say which boy this is for, so add it from the sports app.'); return }
+    setCalAdding(i.id)
+    try {
+      let ref = ''
+      if (type === 'school') {
+        const r = await fetch('/api/river/inbox', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ subject: i.subject, event_date: date, kid, summary: notes, bring: i.bring || '', from_id: i.id }) })
+        if (!r.ok) throw new Error()
+        ref = 'school:' + ((await r.json()).id || '')
+      } else if (type === 'sports') {
+        const sp = i.sports || {}
+        const ev = { event_type: sp.event_type || 'Other', sport: sp.sport || '', team_name: sp.team_name || '', child_name: (sp.child_name || kid || '').toUpperCase(), event_date: date, event_time: time || null, location: i.location || sp.location || '', game_details: i.summary || '' }
+        const r = await fetch('/api/sports', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ event: ev }) })
+        if (!r.ok) throw new Error()
+        const d = await r.json().catch(() => ({}))
+        ref = 'sports:' + (d?.event?.backend_id || d?.backend_id || 'added')
+      } else {
+        const { data, error } = await supabase.from('posts').insert({
+          title: i.subject, content: notes, folder: kid ? kid.toUpperCase() : 'PERSONAL', platform: 'calendar', status: 'published',
+          scheduled_for: time ? `${date}T${time}:00` : `${date}T12:00:00`,
+        }).select().single()
+        if (error || !data) throw new Error()
+        setEvents(prev => [...prev, { id: data.id, title: data.title, description: data.content || '', folder: data.folder || 'PERSONAL', date, time: time || undefined, endTime: undefined, created_at: data.created_at }])
+        ref = 'event:' + data.id
+      }
+      setRiverItems(prev => prev.map(x => x.id === i.id ? { ...x, calendar_ref: ref } : x))
+      await fetch('/api/river/inbox', { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: i.id, calendar_ref: ref }) })
+      if (type === 'school') reloadRiver()
+      if (type === 'sports') loadSports()
+    } catch { alert('Could not add it, please try again.') }
+    setCalAdding(null)
+  }
   const hideRiverItem = async (item: RiverItem) => {
     if (!confirm('Delete this for good?')) return
     setRiverItems(prev => prev.filter(i => i.id !== item.id))
@@ -9331,7 +9376,17 @@ export default function Home() {
                 {i.bring && <div>🎒 {i.bring}</div>}
                 {i.sign_by && <div className="text-[#B42318]">Sign up or pay by {riverDayLabel(i.sign_by)}</div>}
                 {i.summary && <div>{i.summary}</div>}
-                {i.gmail_url && <a href={riverEmailLink(i)} target="_blank" rel="noopener noreferrer" className="inline-block mt-1 text-[11px] px-2 py-0.5 rounded-full bg-white border border-[#f0d9d0] text-[#7a5c5c] hover:text-[#3d2c2c]">Open email</a>}
+                <div className="flex flex-wrap gap-1.5 mt-1">
+                  {i.gmail_url && <a href={riverEmailLink(i)} target="_blank" rel="noopener noreferrer" className="inline-block text-[11px] px-2 py-0.5 rounded-full bg-white border border-[#f0d9d0] text-[#7a5c5c] hover:text-[#3d2c2c]">Open email</a>}
+                  {(() => {
+                    const ct = riverCalType(i)
+                    const col = ct === 'school' ? '#DB2777' : ct === 'sports' ? '#15803D' : '#A16207'
+                    const label = ct === 'school' ? 'School' : ct === 'sports' ? 'Sports' : 'Events'
+                    return i.calendar_ref
+                      ? <span className="text-[11px] px-2 py-0.5 rounded-full font-semibold text-white" style={{ backgroundColor: col }}>✓ On calendar</span>
+                      : <button disabled={calAdding === i.id} onClick={() => addRiverToCalendar(i)} className="text-[11px] px-2 py-0.5 rounded-full bg-white border font-medium disabled:opacity-50" style={{ borderColor: col, color: col }}>{calAdding === i.id ? 'Adding...' : `+ Add to calendar, ${label}`}</button>
+                  })()}
+                </div>
               </div>
             )}
           </div>

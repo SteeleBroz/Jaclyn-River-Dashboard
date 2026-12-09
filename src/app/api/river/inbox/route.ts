@@ -33,6 +33,11 @@ export async function PATCH(req: NextRequest) {
     if (error) return NextResponse.json({ error: error.message }, { status: 500 })
     return NextResponse.json({ ok: true })
   }
+  if ('calendar_ref' in body) {
+    const { error } = await supabase.rpc('river_set_calendar', { p_secret: dbSecret(), p_id: id, p_ref: String(body.calendar_ref || '') })
+    if (error) return NextResponse.json({ error: error.message }, { status: 500 })
+    return NextResponse.json({ ok: true })
+  }
   if ('move_to' in body) {
     const { error } = await supabase.rpc('river_set_move', { p_secret: dbSecret(), p_id: id, p_folder: String(body.move_to || '') })
     if (error) return NextResponse.json({ error: error.message }, { status: 500 })
@@ -52,7 +57,9 @@ export async function POST(req: NextRequest) {
   const p = {
     kind: 'school', action: 'fyi', subject, event_date: date,
     kid: String(b?.kid || '').trim() || null, summary: String(b?.summary || '').trim() || null, bring: String(b?.bring || '').trim() || null,
-    sender: 'Added by you', external_id: `manual-school-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+    sender: 'Added by you',
+    // from_id: added from a River item with Add to calendar, so tapping twice updates the same one
+    external_id: b?.from_id ? `cal-school-${String(b.from_id)}` : `manual-school-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
   }
   const { data, error } = await supabase.rpc('river_add', { p_secret: dbSecret(), p })
   if (error) return NextResponse.json({ error: error.message }, { status: 500 })
