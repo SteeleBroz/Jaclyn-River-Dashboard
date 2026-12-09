@@ -4,7 +4,7 @@ import { LOCK_COOKIE, lockToken } from './lib/lock'
 // Paths that must stay reachable without the passcode.
 const OPEN = ['/unlock', '/api/unlock', '/api/tasks/instagram-engagement/cron', '/api/auth/callback']
 // Exact paths only (River's own Bearer secret protects this one).
-const OPEN_EXACT = ['/api/river', '/api/river/sports']
+const OPEN_EXACT = ['/api/river', '/api/river/sports', '/api/river/school']
 
 export async function middleware(req: NextRequest) {
   const { pathname } = req.nextUrl
