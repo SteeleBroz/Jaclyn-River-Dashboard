@@ -385,6 +385,11 @@ export default function Home() {
   const [ffCopied, setFfCopied] = useState('')
   const [riverOffOpen, setRiverOffOpen] = useState(false)
   const [calAdding, setCalAdding] = useState<string | null>(null)
+  type Reminder = { id: string; item_id: string | null; text: string; remind_at: string; sent_at: string | null }
+  const [reminders, setReminders] = useState<Reminder[]>([])
+  const [remForm, setRemForm] = useState<{ itemId: string; editId?: string; text: string; at: string } | null>(null)
+  const [remSaving, setRemSaving] = useState(false)
+  useEffect(() => { fetch('/api/reminders', { cache: 'no-store' }).then(r => r.ok ? r.json() : { reminders: [] }).then(d => setReminders(d.reminders || [])).catch(() => {}) }, [])
   const [riverOpenId, setRiverOpenId] = useState<string | null>(null)
   const [riverItems, setRiverItems] = useState<RiverItem[]>([])
   const [riverLoaded, setRiverLoaded] = useState(false)
@@ -9309,6 +9314,84 @@ export default function Home() {
     const r = await fetch('/api/river/inbox', { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: item.id, unsubscribe: on }) })
     if (!r.ok) { setRiverItems(prev => prev.map(i => i.id === item.id ? { ...i, unsubscribe: !on } : i)); alert('Could not save, please try again.') }
   }
+  // Remind me: posts to the River Reminders GroupMe at the time she picks (New York time)
+  function nyKey(offsetDays = 0) {
+    const d = new Date(Date.now() + offsetDays * 86400000)
+    return d.toLocaleDateString('en-CA', { timeZone: 'America/New_York' })
+  }
+  function nyHour() { return +new Date().toLocaleString('en-US', { timeZone: 'America/New_York', hour: 'numeric', hourCycle: 'h23' }) }
+  function remLabel(iso: string) {
+    return new Date(iso).toLocaleString('en-US', { timeZone: 'America/New_York', weekday: 'short', month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit' }).replace(' AM', ' am').replace(' PM', ' pm')
+  }
+  function remLocal(iso: string) {
+    const d = new Date(iso)
+    const date = d.toLocaleDateString('en-CA', { timeZone: 'America/New_York' })
+    const time = d.toLocaleTimeString('en-GB', { timeZone: 'America/New_York', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
+    return `${date}T${time}`
+  }
+  function openRemind(item: RiverItem) {
+    const d = item.event_date || item.due_date
+    const when = [d ? riverDayLabel(d) : '', item.event_time && /^\d{1,2}:\d{2}$/.test(item.event_time) ? shortTime(item.event_time.padStart(5, '0')) + (+item.event_time.split(':')[0] < 12 ? ' am' : ' pm') : ''].filter(Boolean).join(' ')
+    setRemForm({ itemId: item.id, text: `${item.subject}${when ? ` (${when})` : ''}`, at: '' })
+  }
+  async function saveRemind() {
+    if (!remForm) return
+    if (!remForm.text.trim() || !remForm.at) { alert('Pick a time first.'); return }
+    setRemSaving(true)
+    const r = await fetch('/api/reminders', { method: remForm.editId ? 'PATCH' : 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(remForm.editId ? { id: remForm.editId, text: remForm.text.trim(), remind_at: remForm.at } : { item_id: remForm.itemId, text: remForm.text.trim(), remind_at: remForm.at }) })
+    const d = await r.json().catch(() => ({}))
+    setRemSaving(false)
+    if (!r.ok) { alert('Could not save the reminder, please try again.'); return }
+    if (remForm.editId) setReminders(prev => prev.map(x => x.id === remForm.editId ? { ...x, text: remForm.text.trim(), remind_at: d.remind_at || x.remind_at, sent_at: null } : x))
+    else setReminders(prev => [...prev, { id: d.id, item_id: remForm.itemId, text: remForm.text.trim(), remind_at: d.remind_at, sent_at: null }])
+    setRemForm(null)
+  }
+  async function cancelRemind(id: string) {
+    const r = await fetch('/api/reminders', { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id, cancel: true }) })
+    if (r.ok) setReminders(prev => prev.filter(x => x.id !== id)); else alert('Could not cancel, please try again.')
+  }
+  function renderRemind(item: RiverItem) {
+    const mine = reminders.filter(x => x.item_id === item.id)
+    const open = remForm?.itemId === item.id
+    const ev = item.event_date || item.due_date
+    const picks: [string, string][] = []
+    if (nyHour() < 19) picks.push(['Tonight 7 pm', `${nyKey(0)}T19:00`])
+    picks.push(['Tomorrow 6:30 am', `${nyKey(1)}T06:30`], ['Tomorrow 7 pm', `${nyKey(1)}T19:00`])
+    if (ev && ev > nyKey(1)) {
+      const nb = new Date(ev + 'T12:00:00'); nb.setDate(nb.getDate() - 1)
+      picks.push(['Night before 7 pm', `${nb.toISOString().split('T')[0]}T19:00`], ['Morning of 6:30 am', `${ev}T06:30`])
+    }
+    return (
+      <div className="mt-1.5 space-y-1">
+        {mine.map(x => (
+          <div key={x.id} className="flex flex-wrap items-center gap-1.5 text-[11px]">
+            <span className={`px-2 py-0.5 rounded-full font-semibold ${x.sent_at ? 'bg-[#F1F5F9] text-[#64748B]' : 'bg-[#EDE9FE] text-[#6D28D9]'}`}>⏰ {x.sent_at ? 'Reminder sent' : 'Reminder set'}, {remLabel(x.remind_at)}</span>
+            {!x.sent_at && <button onClick={() => setRemForm({ itemId: item.id, editId: x.id, text: x.text, at: remLocal(x.remind_at) })} className="text-[#7a5c5c] hover:text-[#3d2c2c] underline">Edit</button>}
+            <button onClick={() => cancelRemind(x.id)} className="text-[#b8958a] hover:text-[#B42318] underline">{x.sent_at ? 'Clear' : 'Cancel'}</button>
+          </div>
+        ))}
+        {!open && <button onClick={() => openRemind(item)} className="text-[11px] px-2 py-0.5 rounded-full bg-white border border-[#d9ccf5] text-[#6D28D9] hover:bg-[#f7f3ff]">⏰ Remind me</button>}
+        {open && remForm && (
+          <div className="rounded-xl bg-white border border-[#d9ccf5] p-2.5 space-y-2">
+            <input value={remForm.text} onChange={e => setRemForm({ ...remForm, text: e.target.value })} className="w-full min-w-0 text-sm border border-[#e5dcf7] rounded-lg px-2.5 py-1.5 outline-none focus:border-[#6D28D9]" placeholder="What should I remind you?" />
+            <div className="flex flex-wrap gap-1.5">
+              {picks.map(([label, v]) => (
+                <button key={label} onClick={() => setRemForm({ ...remForm, at: v })} className="text-[11px] px-2.5 py-1 rounded-full border"
+                  style={remForm.at === v ? { backgroundColor: '#6D28D9', borderColor: '#6D28D9', color: '#fff' } : { borderColor: '#d9ccf5', color: '#6D28D9', backgroundColor: '#fff' }}>{label}</button>
+              ))}
+              <input type="datetime-local" value={remForm.at} onChange={e => setRemForm({ ...remForm, at: e.target.value })} className="text-[11px] border border-[#d9ccf5] rounded-full px-2 py-0.5 text-[#6D28D9]" />
+            </div>
+            <div className="flex gap-2">
+              <button disabled={remSaving} onClick={saveRemind} className="text-xs px-3 py-1.5 rounded-lg bg-[#6D28D9] text-white font-medium disabled:opacity-50">{remSaving ? 'Saving...' : remForm.editId ? 'Save changes' : 'Set reminder'}</button>
+              <button onClick={() => setRemForm(null)} className="text-xs px-3 py-1.5 rounded-lg bg-white border border-[#f0d9d0] text-[#7a5c5c]">Close</button>
+            </div>
+            <div className="text-[10px] text-[#b8958a]">Sends to your River Reminders group in GroupMe.</div>
+          </div>
+        )}
+      </div>
+    )
+  }
   const renderRiverRow = (item: RiverItem, dateLabel?: string) => {
     const a = RIVER_ACTIONS[(item.action || 'fyi').toLowerCase()] || RIVER_ACTIONS.fyi
     const onList = myList.some(m => m.source_ref === `river:${item.id}` && !m.done)
@@ -9329,6 +9412,7 @@ export default function Home() {
             {onList ? <span className="text-[11px] px-2 py-0.5 text-[#b8958a]">on My List</span>
               : <button onClick={() => riverToMyList(item)} className="text-[11px] px-2 py-0.5 rounded-full bg-white border border-[#f0d9d0] text-[#7a5c5c] hover:text-[#3d2c2c]">→ My List</button>}
           </div>
+          {renderRemind(item)}
         </div>
       </div>
     )
@@ -9387,6 +9471,7 @@ export default function Home() {
                       : <button disabled={calAdding === i.id} onClick={() => addRiverToCalendar(i)} className="text-[11px] px-2 py-0.5 rounded-full bg-white border font-medium disabled:opacity-50" style={{ borderColor: col, color: col }}>{calAdding === i.id ? 'Adding...' : `+ Add to calendar, ${label}`}</button>
                   })()}
                 </div>
+                {renderRemind(i)}
               </div>
             )}
           </div>

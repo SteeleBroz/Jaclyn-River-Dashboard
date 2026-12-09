@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { supabase } from '@/lib/supabase'
+import { nyToIso } from '@/lib/reminders'
 
 // River's endpoint. Auth: Authorization: Bearer <RIVER_API_SECRET>.
 // POST body (any combination):
@@ -9,6 +10,8 @@ import { supabase } from '@/lib/supabase'
 //   applied: [ids]                       folder moves River has made in Gmail
 //   unsubscribed: [ids]                  unsubscribes River has finished
 //   (a single item object at the top level also works)
+//   reminders: [{ text, remind_at (New York time, like 2026-12-09T19:00), external_id, item_id? }]
+//              items with kind 'reminder' also work. Each one posts to the River Reminders GroupMe at that time.
 // GET ?since=<ISO>: folder changes and unsubscribe requests Jaclyn picked, items she ticked done since that time,
 //   and 'reviewed': sorted emails she checked and cleared with Finished sorting (folder = final folder).
 const auth = (req: NextRequest) => {
@@ -46,7 +49,21 @@ export async function POST(req: NextRequest) {
     if (error) return NextResponse.json({ error: error.message }, { status: 500 })
     out.unsubscribed = data
   }
-  const items: any[] = Array.isArray(body?.items) ? body.items : (body?.subject ? [body] : [])
+  const all: any[] = Array.isArray(body?.items) ? body.items : (body?.subject || body?.kind === 'reminder' ? [body] : [])
+  const rems: any[] = [...(Array.isArray(body?.reminders) ? body.reminders : []), ...all.filter(i => i?.kind === 'reminder')]
+  const items = all.filter(i => i?.kind !== 'reminder')
+  if (rems.length) {
+    const rids: string[] = []
+    for (const r of rems.slice(0, 50)) {
+      const text = String(r?.text || r?.subject || '').trim()
+      const at = nyToIso(String(r?.remind_at || ''))
+      if (!text || !at) return NextResponse.json({ error: 'Each reminder needs text and remind_at', reminders_saved: rids }, { status: 400 })
+      const { data, error } = await supabase.rpc('reminder_add', { p_secret: dbSecret(), p: { text, remind_at: at, external_id: r?.external_id || '', item_id: r?.item_id || '', created_by: 'river' } })
+      if (error) return NextResponse.json({ error: error.message, reminders_saved: rids }, { status: 500 })
+      rids.push(data as string)
+    }
+    out.reminders = rids
+  }
   if (items.length > 200) return NextResponse.json({ error: 'Send up to 200 items at a time' }, { status: 400 })
   const ids: string[] = []
   for (const it of items) {
@@ -56,6 +73,6 @@ export async function POST(req: NextRequest) {
     ids.push(data as string)
   }
   if (items.length) out.saved = ids
-  if (!items.length && out.folders === undefined && out.applied === undefined && out.unsubscribed === undefined) return NextResponse.json({ error: 'Nothing to save' }, { status: 400 })
+  if (!items.length && !rems.length && out.folders === undefined && out.applied === undefined && out.unsubscribed === undefined) return NextResponse.json({ error: 'Nothing to save' }, { status: 400 })
   return NextResponse.json(out)
 }
