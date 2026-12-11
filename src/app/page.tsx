@@ -366,6 +366,7 @@ export default function Home() {
   const [schoolFormOpen, setSchoolFormOpen] = useState(false)
   const [calFilter, setCalFilter] = useState<'events' | 'all' | 'school' | 'sports'>('events')
   const [weekFilter, setWeekFilter] = useState<'events' | 'all' | 'school' | 'sports'>('events')
+  const [weekMobileOpen, setWeekMobileOpen] = useState(false)
   const [schoolDetailId, setSchoolDetailId] = useState<string | null>(null)
   const [schoolForm, setSchoolForm] = useState<Record<string, string>>({})
   const [schoolSaving, setSchoolSaving] = useState(false)
@@ -9080,11 +9081,13 @@ export default function Home() {
         </div>
         <div className="contents md:block md:space-y-4">
         {/* This week */}
-        <div className="order-6 md:order-none bg-[#fffdf9] rounded-3xl p-5 border border-[#f0d9d0]">
-          <div className="flex items-baseline justify-between mb-2">
-            <div className="text-xs uppercase tracking-[0.2em] font-semibold text-[#7a5c5c]">This week</div>
-            {renderCalFilter('week')}
+        <div className="order-first md:order-none bg-[#fffdf9] rounded-3xl p-5 border border-[#f0d9d0]">
+          <div className={`flex items-baseline justify-between ${weekMobileOpen ? 'mb-2' : 'md:mb-2'}`}>
+            <button type="button" onClick={() => setWeekMobileOpen(v => !v)} className="md:hidden flex items-center gap-2 text-xs uppercase tracking-[0.2em] font-semibold text-[#7a5c5c]">This week<span className="text-[#b8958a] text-[10px] tracking-normal">{weekMobileOpen ? '▲' : '▼'}</span></button>
+            <div className="hidden md:block text-xs uppercase tracking-[0.2em] font-semibold text-[#7a5c5c]">This week</div>
+            <div className={weekMobileOpen ? '' : 'hidden md:block'}>{renderCalFilter('week')}</div>
           </div>
+          <div className={weekMobileOpen ? '' : 'hidden md:block'}>
           <div className="divide-y divide-[#f5e6e0]">
             {homeWeekDays.map(day => {
               const dayEvents = weekEventsFor(day.key)
@@ -9174,6 +9177,7 @@ export default function Home() {
               <span key={k} className="text-[11px] px-2.5 py-0.5 rounded-lg font-medium" style={{ backgroundColor: HOME_COLORS[k].tint, color: HOME_COLORS[k].main }}>{kidInitial(k) && <span className="font-bold">{kidInitial(k)} </span>}{HOME_COLORS[k].label}</span>
             ))}
             {!schoolFormOpen && <button onClick={() => { setSchoolFormOpen(true); setSchoolOpenId(null) }} className="text-[11px] px-2.5 py-0.5 rounded-full bg-white border border-[#DB2777] text-[#DB2777] hover:bg-[#FFF5FA] ml-auto whitespace-nowrap">+ Add school</button>}
+          </div>
           </div>
         </div>
         <div className="order-5 md:order-none space-y-4">{renderFromRiver()}{renderReminders()}{renderStudyGuides()}</div>
