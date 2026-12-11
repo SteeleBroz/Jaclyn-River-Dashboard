@@ -9082,8 +9082,8 @@ export default function Home() {
         <div className="contents md:block md:space-y-4">
         {/* This week */}
         <div className="order-first md:order-none bg-[#fffdf9] rounded-3xl p-5 border border-[#f0d9d0]">
-          <div className={`flex items-baseline justify-between ${weekMobileOpen ? 'mb-2' : 'md:mb-2'}`}>
-            <button type="button" onClick={() => setWeekMobileOpen(v => !v)} className="md:hidden flex items-center gap-2 text-xs uppercase tracking-[0.2em] font-semibold text-[#7a5c5c]">This week<span className="text-[#b8958a] text-[10px] tracking-normal">{weekMobileOpen ? '▲' : '▼'}</span></button>
+          <div className={`flex flex-wrap items-center justify-between gap-2 ${weekMobileOpen ? 'mb-2' : 'md:mb-2'}`}>
+            <button type="button" onClick={() => setWeekMobileOpen(v => !v)} className="md:hidden flex items-center gap-2 whitespace-nowrap text-xs uppercase tracking-[0.2em] font-semibold text-[#7a5c5c]">This week<span className="text-[#b8958a] text-[10px] tracking-normal">{weekMobileOpen ? '▲' : '▼'}</span></button>
             <div className="hidden md:block text-xs uppercase tracking-[0.2em] font-semibold text-[#7a5c5c]">This week</div>
             <div className={weekMobileOpen ? '' : 'hidden md:block'}>{renderCalFilter('week')}</div>
           </div>
