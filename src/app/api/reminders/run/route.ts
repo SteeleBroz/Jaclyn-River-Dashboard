@@ -13,8 +13,9 @@ export async function GET(req: NextRequest) {
   if (error) return NextResponse.json({ error: error.message }, { status: 500 })
   let sent = 0
   for (const r of (data || []) as any[]) {
-    try { await postGroupMe(`Reminder: ${r.text}`); sent++ }
-    catch { await supabase.rpc('reminder_release', { p_secret: dbSecret(), p_id: r.id }) }
+    // Send at most once. Once claimed it stays marked sent, even if GroupMe reports an error,
+    // because GroupMe can deliver the message and still return an error, which caused repeats.
+    try { await postGroupMe(`Reminder: ${r.text}`); sent++ } catch { /* no retry */ }
   }
   return NextResponse.json({ ok: true, sent })
 }
