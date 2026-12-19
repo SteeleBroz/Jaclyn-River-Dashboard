@@ -388,6 +388,9 @@ export default function Home() {
   const [calAdding, setCalAdding] = useState<string | null>(null)
   type Reminder = { id: string; item_id: string | null; text: string; remind_at: string; sent_at: string | null }
   const [reminders, setReminders] = useState<Reminder[]>([])
+  type SportsChange = { id: string; summary: string; status: string; created_at: string; child_name: string | null }
+  const [sportsChanges, setSportsChanges] = useState<SportsChange[]>([])
+  const [sportsChangeBusy, setSportsChangeBusy] = useState('')
   const [remForm, setRemForm] = useState<{ itemId: string; editId?: string; text: string; at: string; fromList?: boolean } | null>(null)
   const [remSaving, setRemSaving] = useState(false)
   const [remSentOpen, setRemSentOpen] = useState(false)
@@ -3004,6 +3007,7 @@ export default function Home() {
     const d = new Date(); d.setDate(d.getDate() - 60); const from = d.toISOString().split('T')[0]
     const e = new Date(); e.setDate(e.getDate() + 240); const to = e.toISOString().split('T')[0]
     fetch(`/api/sports?from=${from}&to=${to}`, { cache: 'no-store' }).then(r => r.ok ? r.json() : { events: [] }).then(d => setSportsEvents(d.events || [])).catch(() => {})
+    fetch('/api/sports/changes', { cache: 'no-store' }).then(r => r.ok ? r.json() : { changes: [] }).then(d => setSportsChanges(d.changes || [])).catch(() => {})
   }
   function sportsKid(name?: string | null) { const n = (name || '').trim(); return n ? n.charAt(0).toUpperCase() + n.slice(1).toLowerCase() : 'Sports' }
   function sportsTitle(e: { child_name?: string | null; sport?: string | null; event_type?: string | null }) {
@@ -9619,7 +9623,28 @@ export default function Home() {
             <div className="text-[11px] uppercase tracking-[0.15em] font-semibold text-[#15803D]">Sports updates ({sportsSugs.length})</div>
             <button onClick={() => setSportsFormOpen(v => !v)} className="text-[11px] px-2.5 py-0.5 rounded-full bg-white border border-[#b7dfc4] text-[#15803D] hover:bg-[#f3fbf5]">{sportsFormOpen ? 'Close' : '+ Add sports event'}</button>
           </div>
-          {sportsSugs.length === 0 && !sportsFormOpen && <p className="text-sm text-[#b8958a] italic py-1.5">No sports changes from River right now.</p>}
+          {sportsChanges.map(c => {
+            const canUndo = c.status === 'applied' && Date.now() - new Date(c.created_at).getTime() < 48 * 3600000
+            const undone = c.status === 'undone'
+            const when = new Date(c.created_at).toLocaleString('en-US', { timeZone: 'America/New_York', weekday: 'short', hour: 'numeric', minute: '2-digit' })
+            return (
+              <div key={c.id} className="py-2 flex items-start gap-2 border-b border-[#d6eedd] last:border-0">
+                <span className={`mt-0.5 text-sm ${undone ? 'opacity-50' : ''}`}>{undone ? '↩' : '✓'}</span>
+                <div className="flex-1 min-w-0">
+                  <div className={`text-sm break-words ${undone ? 'line-through text-[#b8958a]' : 'text-[#3d2c2c] font-medium'}`}>{c.summary}</div>
+                  <div className="text-[11px] text-[#7a5c5c]">{undone ? 'Undone, back to how it was' : `River changed this ${when}`}</div>
+                </div>
+                {canUndo && <button disabled={sportsChangeBusy === c.id} onClick={async () => {
+                  setSportsChangeBusy(c.id)
+                  const r = await fetch('/api/sports/changes', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: c.id }) }).catch(() => null)
+                  if (!r || !r.ok) alert('Could not undo that, try again in a minute.')
+                  setSportsChangeBusy(''); loadSports()
+                }} className="text-[11px] px-2.5 py-1 rounded-full bg-white border border-[#15803D] text-[#15803D] font-medium shrink-0 disabled:opacity-50">{sportsChangeBusy === c.id ? 'Undoing...' : 'Tap to undo'}</button>}
+                {!canUndo && <button onClick={async () => { setSportsChanges(prev => prev.filter(x => x.id !== c.id)); await fetch(`/api/sports/changes?id=${c.id}`, { method: 'DELETE' }).catch(() => {}) }} title="Clear" className="text-xs text-[#c9aea5] hover:text-[#B42318] px-1 shrink-0">✕</button>}
+              </div>
+            )
+          })}
+          {sportsSugs.length === 0 && sportsChanges.length === 0 && !sportsFormOpen && <p className="text-sm text-[#b8958a] italic py-1.5">No sports changes from River right now.</p>}
           {sportsSugs.map(i => {
             const p = i.sports || {}
             const existing = p.backend_id ? sportsEvents.find(e => e.backend_id === p.backend_id) : null
